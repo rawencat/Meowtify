@@ -4,16 +4,16 @@
 // @category Playback
 // @permission none
 // @version 1.0
-// @author Mystify
+// @author Meowtify
 
-Mystify.settings.define([
+Meowtify.settings.define([
     { id: "seconds", type: "number", label: "Shortest song, in seconds", min: 10, max: 180, step: 10, default: 60 },
 ]);
 
-Mystify.Player.addEventListener("songchange", () => {
-    const song = Mystify.Player.data?.item;
-    const length = Mystify.Player.getDuration();
-    if (!song || !length || length >= Mystify.settings.get("seconds") * 1000) return;
-    Mystify.Player.next();
-    Mystify.showNotification(`Skipped ${song.name}`);
+Meowtify.Player.addEventListener("songchange", () => {
+    const song = Meowtify.Player.data?.item;
+    const length = Meowtify.Player.getDuration();
+    if (!song || !length || length >= Meowtify.settings.get("seconds") * 1000) return;
+    Meowtify.Player.next();
+    Meowtify.showNotification(`Skipped ${song.name}`);
 });

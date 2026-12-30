@@ -4,9 +4,9 @@
 // @category Sharing
 // @permission none
 // @version 1.0
-// @author Mystify
+// @author Meowtify
 
-const { ContextMenu, Platform, Player, URI, showNotification } = Mystify;
+const { ContextMenu, Platform, Player, URI, showNotification } = Meowtify;
 
 new ContextMenu.Item(
     "Copy as Markdown link",
