@@ -244,12 +244,12 @@ impl CustomTheme {
     /// Apple Music desktop theme: pure black by default, or artwork-tinted when enabled in Settings.
     fn apple_music() -> Self {
         let gray = |hex| Some(Color::hex(hex));
-        let coral = Some(Color::hex(0xfa2d48));
+        let accent = Some(Color::hex(0x58c3ee));
         Self {
             bg_top: gray(0x1f1f1f),
             bg_bottom: gray(0x1f1f1f),
             bg_glow: Some(Color::TRANSPARENT),
-            accent: coral,
+            accent,
             text: gray(0xf5f5f7),
             muted: gray(0x98989d),
             faint: gray(0x76767c),

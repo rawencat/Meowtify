@@ -10,29 +10,30 @@ use rust_glass::geometry::lerp;
 use shell::{PAGE_MIN, RAIL, SLIDE};
 use std::hash::Hash;
 
-const SIDE_W: f32 = 244.;
-const PILL_H: f32 = 52.;
-const PILL_BOTTOM: f32 = 14.;
+const SIDE_W: f32 = 264.;
+const PILL_H: f32 = 54.;
+const PILL_BOTTOM: f32 = 16.;
 const HAIRLINE: f32 = 0.08;
-const APPLE_RED: Color = Color::hex(0xfa2d48);
+const APPLE_ACCENT: Color = Color::hex(0x58c3ee);
+const STAR_RED: Color = Color::hex(0xfa2d48);
 const APPLE_GOLD: Color = Color::hex(0xf5c542);
 const CANVAS_BG: Color = Color::hex(0x1f1f1f);
-const SIDE_BG: Color = Color::hex(0x252528);
-const PILL_BG: Color = Color::hex(0x2c2c30);
+const SIDE_BG: Color = Color::hex(0x232325);
+const PILL_BG: Color = Color::hex(0x242427);
 const ROW_ALT: Color = Color::hex(0x242426);
-const ROW_ACTIVE: Color = Color::hex(0x323236);
-const TEXT_MUTED: Color = Color::hex(0x9a9aa0);
+const ROW_ACTIVE: Color = Color::hex(0x313135);
+const TEXT_MUTED: Color = Color::hex(0x98989d);
 
 fn apple_vol_popup_id() -> Id {
     Id::new("apple-vol-popup")
 }
 
-/// Draws Apple Music's iconic white rounded-square cover with bold coral star for Liked Songs.
+/// Draws Apple Music's iconic white rounded-square cover with bold red 5-point star for Favorites.
 fn draw_favorites_art(ui: &mut Ui, a: Rect, radius: f32) {
     let mut p = ui.painter();
-    p.fill(a, radius, Color::hex(0xeaeaea));
-    let sz = a.width().min(a.height()) * 0.56;
-    p.icon(a.center(), sz, Icon::Heart, APPLE_RED);
+    p.fill(a, radius, Color::hex(0xebebee));
+    let sz = a.width().min(a.height()) * 0.50;
+    p.icon(a.center(), sz, Icon::Star, STAR_RED);
 }
 
 impl Desk {
@@ -83,7 +84,7 @@ impl Desk {
         if expand < 0.999 {
             match song.as_ref().filter(|_| lyrics_mode) {
                 Some(song) => self.lyrics_page(ctx, Rect { min: main.min + vec2(0., 44.), max: vec2(main.max.x, pill_rect.top() - 10.) }, song, 1. - expand),
-                None => self.content(ctx, main, (1. - expand * 2.).max(0.), (26., 88.), (0., 28.), 1., 0.),
+                None => self.content(ctx, main, (1. - expand * 2.).max(0.), (42., 94.), (0., 42.), 1., 0.),
             }
             self.v.page_targets = self.v.right_targets.len();
 
@@ -178,34 +179,45 @@ impl Desk {
 
     fn apple_sidebar(&mut self, ui: &mut Ui, a: Rect) {
         let w = a.width();
-        ui.painter().icon(vec2(a.left() + 26., a.top() + 24.), 22., Icon::AppleMusicLogo, Color::WHITE);
-        text(ui, sub(a, 40., 8., w - 82., 30.), "music", 20., Weight::Bold, Color::WHITE);
-        if icon(ui, "apple-fold", sub(a, w - 36., 11., 24., 24.), Icon::Sidebar, tr("Collapse library"), false) {
+        // Generous top Apple Music logo matching the web/desktop reference
+        ui.painter().icon(vec2(a.left() + 30., a.top() + 32.), 23., Icon::AppleMusicLogo, Color::WHITE);
+        text(ui, sub(a, 46., 15., w - 92., 34.), "music", 21., Weight::Bold, Color::WHITE);
+        if icon(ui, "apple-fold", sub(a, w - 38., 20., 24., 24.), Icon::Sidebar, tr("Collapse library"), false) {
             self.fold_library(true);
         }
 
-        // Inline search input tucked cleanly into the sidebar (just like Apple Music)
-        ui.in_rect("apple-find", sub(a, 14., 46., w - 28., 30.), |ui| {
-            let usual = std::mem::replace(&mut ui.ctx.theme.control_height, 30.);
-            self.search_box(ui, w - 28., tr("Search"));
-            ui.ctx.theme.control_height = usual;
-        });
+        // Clean nav items with sky-blue #58C3EE icons (Search opens search bar inline or page)
+        let mut y = 66.;
+        let search_open = matches!(self.route, Route::Search(_)) || self.v.focus_search;
+        if search_open {
+            ui.in_rect("apple-find", sub(a, 16., y, w - 32., 32.), |ui| {
+                let usual = std::mem::replace(&mut ui.ctx.theme.control_height, 32.);
+                self.search_box(ui, w - 32., tr("Search"));
+                ui.ctx.theme.control_height = usual;
+            });
+            y += 40.;
+        } else {
+            if self.apple_nav_row(ui, "apple-search-btn", sub(a, 12., y, w - 24., 34.), Icon::Search, tr("Search"), false, APPLE_ACCENT) {
+                self.v.focus_search = true;
+                self.visit(Route::Search(String::new()));
+            }
+            y += 35.;
+        }
 
-        let mut y = 86.;
         let top_nav: [(Icon, &str, Route, bool); 2] = [
             (Icon::Home, "Home", Route::home(), matches!(self.route, Route::Home(_))),
             (Icon::Sparkles, "New", Route::Releases, self.route == Route::Releases),
         ];
         for (idx, (ic, label, route, active)) in top_nav.into_iter().enumerate() {
-            if self.apple_nav_row(ui, ("apple-top", idx), sub(a, 10., y, w - 20., 30.), ic, tr(label), active, APPLE_RED) {
+            if self.apple_nav_row(ui, ("apple-top", idx), sub(a, 12., y, w - 24., 34.), ic, tr(label), active, APPLE_ACCENT) {
                 self.visit(route);
             }
-            y += 31.;
+            y += 35.;
         }
 
-        y += 12.;
-        text(ui, sub(a, 18., y, w - 32., 18.), tr("Library"), 11., Weight::Bold, Color::hex(0x8e8e93));
-        y += 20.;
+        y += 18.;
+        text(ui, sub(a, 24., y, w - 40., 18.), tr("Library"), 11.5, Weight::Bold, Color::hex(0x8e8e93));
+        y += 22.;
 
         let lib_active = self.route == Route::library();
         let lib_nav: [(Icon, &str, u8, bool); 5] = [
@@ -216,7 +228,7 @@ impl Desk {
             (Icon::Folder, "Local files", 4, self.route == Route::Files),
         ];
         for (ic, label, act, active) in lib_nav {
-            if self.apple_nav_row(ui, ("apple-lib", act), sub(a, 10., y, w - 20., 29.), ic, tr(label), active, APPLE_RED) {
+            if self.apple_nav_row(ui, ("apple-lib", act), sub(a, 12., y, w - 24., 33.), ic, tr(label), active, APPLE_ACCENT) {
                 match act {
                     0 => self.visit(Route::Listening),
                     1 => {
@@ -231,37 +243,37 @@ impl Desk {
                     _ => self.visit(Route::Files),
                 }
             }
-            y += 30.;
+            y += 34.;
         }
 
-        y += 12.;
-        text(ui, sub(a, 18., y, w - 62., 18.), tr("Playlists"), 11., Weight::Bold, Color::hex(0x8e8e93));
-        if icon(ui, "apple-create", sub(a, w - 38., y - 3., 24., 24.), Icon::Plus, tr("Create playlist"), false) {
+        y += 18.;
+        text(ui, sub(a, 24., y, w - 68., 18.), tr("Playlists"), 11.5, Weight::Bold, Color::hex(0x8e8e93));
+        if icon(ui, "apple-create", sub(a, w - 40., y - 3., 24., 24.), Icon::Plus, tr("Create playlist"), false) {
             self.popup(ui.ctx, Menu::Create);
         }
-        y += 22.;
+        y += 24.;
 
         let all_pl_active = lib_active && self.v.kind == Some(0);
-        if self.apple_nav_row(ui, "apple-all-pl", sub(a, 10., y, w - 20., 28.), Icon::List, tr("All Playlists"), all_pl_active, APPLE_RED) {
+        if self.apple_nav_row(ui, "apple-all-pl", sub(a, 12., y, w - 24., 32.), Icon::List, tr("All Playlists"), all_pl_active, APPLE_ACCENT) {
             self.v.kind = Some(0);
             self.visit(Route::library());
         }
-        y += 30.;
+        y += 34.;
 
-        let bottom = 50. + self.update_banner(ui, a);
+        let bottom = 54. + self.update_banner(ui, a);
         let list_area = Rect { min: vec2(a.left(), a.top() + y), max: vec2(a.right(), (a.bottom() - bottom).max(a.top() + y)) };
         self.apple_playlist_list(ui, list_area);
 
-        ui.painter().fill(rect(a.left() + 14., a.bottom() - 48., w - 28., 1.), 0., Color::white(HAIRLINE));
-        self.me(ui, sub(a, 14., a.height() - 39., 28., 28.));
+        ui.painter().fill(rect(a.left() + 18., a.bottom() - 52., w - 36., 1.), 0., Color::white(HAIRLINE));
+        self.me(ui, sub(a, 18., a.height() - 41., 28., 28.));
         let name = match self.pages.get(&Route::Profile).map(AsRef::as_ref) {
             Some(Page::Profile(user)) => user.display_name.clone(),
             _ => String::new(),
         };
         if !name.is_empty() {
-            text(ui, sub(a, 50., a.height() - 39., w - 98., 28.), &name, 13., Weight::Medium, Color::hex(0xe5e5ea));
+            text(ui, sub(a, 56., a.height() - 41., w - 104., 28.), &name, 13.5, Weight::Medium, Color::hex(0xe5e5ea));
         }
-        if icon(ui, "apple-settings", sub(a, w - 42., a.height() - 40., 30., 30.), Icon::Gear, tr("Settings"), self.route == Route::Settings) {
+        if icon(ui, "apple-settings", sub(a, w - 44., a.height() - 42., 30., 30.), Icon::Gear, tr("Settings"), self.route == Route::Settings) {
             self.visit(Route::Settings);
         }
     }
@@ -269,11 +281,11 @@ impl Desk {
     fn apple_nav_row(&self, ui: &mut Ui, key: impl Hash, item: Rect, ic: Icon, label: &str, active: bool, ic_color: Color) -> bool {
         let (r, h) = hit(ui, key, item, label);
         if active || h > 0.01 {
-            ui.painter().fill(item, 7., Color::white(if active { 0.12 } else { 0.06 * h }));
+            ui.painter().fill(item, 8., Color::white(if active { 0.12 } else { 0.06 * h }));
         }
-        ui.painter().icon(vec2(item.left() + 15., item.center().y), 15.5, ic, ic_color);
-        let tint = if active { Color::WHITE } else { Color::hex(0xd8d8dc).lerp(Color::WHITE, h) };
-        text(ui, sub(item, 32., 0., item.width() - 38., item.height()), label, 13., if active { Weight::Semibold } else { Weight::Regular }, tint);
+        ui.painter().icon(vec2(item.left() + 19., item.center().y), 16.5, ic, ic_color);
+        let tint = if active { Color::WHITE } else { Color::hex(0xdcdddf).lerp(Color::WHITE, h) };
+        text(ui, sub(item, 40., 0., item.width() - 48., item.height()), label, 14., if active { Weight::Semibold } else { Weight::Regular }, tint);
         r.clicked()
     }
 
@@ -288,20 +300,19 @@ impl Desk {
             ScrollArea::new().id("apple-pl-list").height(ui.available_height()).show(ui, |ui| {
                 ui.spacing = 0.;
                 for (idx, it) in playlists.iter().enumerate() {
-                    let r_line = row(ui, 28.);
-                    let item = sub(r_line, 10., 1., r_line.width() - 20., 26.);
+                    let r_line = row(ui, 32.);
+                    let item = sub(r_line, 12., 1., r_line.width() - 24., 30.);
                     let active = self.route.uri() == it.uri;
                     let title = item_title(&it.uri, &it.name);
                     let (r, h) = hit(ui, ("apple-pl", idx, &it.uri), item, title);
                     self.v.right_targets.push((item, Menu::library_item(it)));
                     if active || h > 0.01 {
-                        ui.painter().fill(item, 7., Color::white(if active { 0.12 } else { 0.06 * h }));
+                        ui.painter().fill(item, 8., Color::white(if active { 0.12 } else { 0.06 * h }));
                     }
-                    let ic = if it.kind == LibraryKind::LikedSongs { Icon::Heart } else { Icon::Music };
-                    let ic_tint = if it.kind == LibraryKind::LikedSongs || active { APPLE_RED } else { Color::hex(0x98989d) };
-                    ui.painter().icon(vec2(item.left() + 15., item.center().y), 13.5, ic, ic_tint);
+                    let ic = if it.kind == LibraryKind::LikedSongs { Icon::Star } else { Icon::Music };
+                    ui.painter().icon(vec2(item.left() + 19., item.center().y), 14.5, ic, APPLE_ACCENT);
                     let txt_tint = if active { Color::WHITE } else { Color::hex(0xd4d4d8).lerp(Color::WHITE, h) };
-                    text(ui, sub(item, 32., 0., item.width() - 36., item.height()), title, 12.5, if active { Weight::Semibold } else { Weight::Regular }, txt_tint);
+                    text(ui, sub(item, 40., 0., item.width() - 48., item.height()), title, 13.5, if active { Weight::Semibold } else { Weight::Regular }, txt_tint);
                     if r.clicked() {
                         self.go(Route::item(&it.uri));
                     } else if r.secondary_clicked {
@@ -399,22 +410,26 @@ impl Desk {
         self.v.right_targets.push((b, self.card_target(c)));
         let rr = 12.;
         if is_liked(&c.uri) {
-            draw_favorites_art(ui, b, rr);
-            let foot = Rect { min: vec2(b.left(), b.bottom() - 62.), max: b.max };
-            ui.painter().fill(foot, rr, Color::hex(0x9a9aa0).fade(0.86));
-            text(ui, sub(b, 14., b.height() - 48., b.width() - 28., 16.), tr("Made for You"), 11., Weight::Medium, Color::white(0.88));
-            text(ui, sub(b, 14., b.height() - 30., b.width() - 28., 22.), title, 14., Weight::Bold, Color::WHITE);
+            ui.painter().fill(b, rr, Color::hex(0x96969b));
+            let inset_z = (b.width() - 28.).max(60.);
+            draw_favorites_art(ui, sub(b, 14., 16., inset_z, inset_z), 10.);
+            text(ui, sub(b, 14., b.height() - 50., b.width() - 28., 16.), tr("Made for You"), 11., Weight::Medium, Color::white(0.88));
+            text(ui, sub(b, 14., b.height() - 32., b.width() - 28., 22.), title, 14.5, Weight::Bold, Color::WHITE);
         } else {
             self.cover(ui, b, &c.art, false, Icon::Music);
+            let top_scrim = Rect { min: b.min, max: vec2(b.right(), b.top() + 54.) };
+            ui.painter().gradient(top_scrim, rr, Color::black(0.36), Color::black(0.), vec2(0., 1.));
             let scrim = Rect { min: vec2(b.left(), b.top() + b.height() * 0.44), max: b.max };
-            ui.painter().gradient(scrim, rr, Color::black(0.), Color::black(0.84), vec2(0., 1.));
-            ui.painter().icon(vec2(b.right() - 18., b.top() + 18.), 14., Icon::AppleMusicLogo, Color::white(0.85));
+            ui.painter().gradient(scrim, rr, Color::black(0.), Color::black(0.86), vec2(0., 1.));
+            ui.painter().icon(vec2(b.right() - 20., b.top() + 18.), 14., Icon::AppleMusicLogo, Color::white(0.92));
             if !subtitle.is_empty() {
-                text(ui, sub(b, 14., b.height() - 46., b.width() - 28., 16.), &subtitle, 11., Weight::Medium, Color::white(0.80));
+                text(ui, sub(b, 14., b.height() - 48., b.width() - 28., 16.), &subtitle, 11., Weight::Medium, Color::white(0.80));
             }
-            text(ui, sub(b, 14., b.height() - 28., b.width() - 28., 22.), title, 14., Weight::Bold, Color::WHITE);
+            text(ui, sub(b, 14., b.height() - 30., b.width() - 28., 22.), title, 14.5, Weight::Bold, Color::WHITE);
         }
-        ui.painter().stroke(b, rr, 1., Color::white(if h > 0.01 { 0.24 } else { 0.08 }));
+        if h > 0.01 {
+            ui.painter().stroke(b, rr, 1., Color::white(0.22 * h));
+        }
         if r.clicked() {
             self.choose(ui.ctx, c, false);
         } else if r.secondary_clicked {
@@ -615,7 +630,7 @@ impl Desk {
         let t_meas = ui.ctx.measure(title, 28., Weight::Bold).x.min(tw - 20.);
         ui.painter().fill(Rect::from_center_size(vec2(title_r.left() + t_meas + 14., title_r.center().y), Vec2::splat(7.)), Corner::Capsule, APPLE_GOLD);
         if !l.owner.is_empty() {
-            text(ui, rect(header.left() + tx, ty + 34., tw, 20.), &l.owner, 14., Weight::Medium, APPLE_RED);
+            text(ui, rect(header.left() + tx, ty + 34., tw, 20.), &l.owner, 14., Weight::Medium, APPLE_ACCENT);
         }
 
         // Action row directly at bottom of header cover: [Shuffle circle] [Play white pill] [Save/Check circle]
@@ -627,7 +642,7 @@ impl Desk {
             let sr = rect(ax, ay, 36., 36.);
             let (shr, shh) = hit(ui, "am-pl-shuffle", sr, tr("Shuffle"));
             ui.painter().fill(sr, Corner::Capsule, Color::hex(if on && self.audio.shuffle { 0x47474b } else { 0x333336 }).lerp(Color::hex(0x4c4c50), shh));
-            ui.painter().icon(sr.center(), 15., Icon::Shuffle, if on && self.audio.shuffle { APPLE_RED } else { Color::WHITE });
+            ui.painter().icon(sr.center(), 15., Icon::Shuffle, if on && self.audio.shuffle { APPLE_ACCENT } else { Color::WHITE });
             if shr.clicked() {
                 if on {
                     self.toggle_shuffle_active();
@@ -691,7 +706,7 @@ impl Desk {
         let ty = header.top() + cover_z * 0.36;
         text(ui, rect(header.left() + tx, ty, tw, 36.), &a.title, 28., Weight::Bold, Color::WHITE);
         if !a.artist_names.is_empty() {
-            text(ui, rect(header.left() + tx, ty + 34., tw, 22.), &a.artist_names, 18., Weight::Medium, APPLE_RED);
+            text(ui, rect(header.left() + tx, ty + 34., tw, 22.), &a.artist_names, 18., Weight::Medium, APPLE_ACCENT);
         }
         let meta = if a.year.is_empty() { a.album_type.clone() } else { format!("{} · {}", a.album_type, a.year) };
         text(ui, rect(header.left() + tx, ty + 58., tw, 18.), &meta, 12., Weight::Semibold, TEXT_MUTED);
@@ -714,7 +729,7 @@ impl Desk {
             let sr = rect(ax, ay, 36., 36.);
             let (shr, shh) = hit(ui, "am-alb-shuffle", sr, tr("Shuffle"));
             ui.painter().fill(sr, Corner::Capsule, Color::hex(0x333336).lerp(Color::hex(0x4c4c50), shh));
-            ui.painter().icon(sr.center(), 15., Icon::Shuffle, if on && self.audio.shuffle { APPLE_RED } else { Color::WHITE });
+            ui.painter().icon(sr.center(), 15., Icon::Shuffle, if on && self.audio.shuffle { APPLE_ACCENT } else { Color::WHITE });
             if shr.clicked() {
                 if on { self.toggle_shuffle_active() } else { self.start_collection(&a.title, &a.uri, &a.tracks, Some(ui.ctx.frame as usize % a.tracks.len())) }
             }
@@ -790,7 +805,7 @@ impl Desk {
 
             // Tiny amber dot on left margin for active/favorited tracks (exact Screenshots 3 & 5)
             if is_cur || liked {
-                let dot_c = if is_cur { APPLE_RED } else { APPLE_GOLD };
+                let dot_c = if is_cur { APPLE_ACCENT } else { APPLE_GOLD };
                 ui.painter().fill(Rect::from_center_size(vec2(r_box.left() + 8., r_box.center().y), Vec2::splat(4.5)), Corner::Capsule, dot_c);
             }
 
@@ -800,11 +815,11 @@ impl Desk {
                 self.cover(ui, rect(x, r_box.center().y - cz * 0.5, cz, cz), &t.art, false, Icon::Music);
                 x += cz + 12.;
             } else if show_num {
-                text(ui, rect(x, r_box.top(), 24., row_h), &format!("{}", idx + 1), 12.5, Weight::Regular, if is_cur { APPLE_RED } else { TEXT_MUTED });
+                text(ui, rect(x, r_box.top(), 24., row_h), &format!("{}", idx + 1), 12.5, Weight::Regular, if is_cur { APPLE_ACCENT } else { TEXT_MUTED });
                 x += 26.;
             }
             let title_w = (r_box.left() + dot_w + col_title - x - 6.).max(40.);
-            let title_col = if is_cur { APPLE_RED } else { Color::WHITE };
+            let title_col = if is_cur { APPLE_ACCENT } else { Color::WHITE };
             text(ui, rect(x, r_box.top(), title_w, row_h), item_title(&t.uri, &t.title), 13., if is_cur { Weight::Semibold } else { Weight::Regular }, title_col);
 
             let ax = r_box.left() + dot_w + col_title + 8.;
@@ -893,7 +908,7 @@ impl Desk {
                     if hv > 0.01 {
                         ui.painter().fill(br, Corner::Capsule, Color::white(0.08 * hv));
                     }
-                    let tint = if active { APPLE_RED } else { Color::hex(0xe5e5ea).lerp(Color::WHITE, hv) };
+                    let tint = if active { APPLE_ACCENT } else { Color::hex(0xe5e5ea).lerp(Color::WHITE, hv) };
                     ui.painter().icon(br.center(), sz, ic, tint);
                     if r.clicked() {
                         match i {
@@ -997,7 +1012,7 @@ impl Desk {
                 let l_rect = Rect::from_center_size(vec2(rx + 13., cy), Vec2::splat(26.));
                 let lyrics_on = self.v.lyrics_open || self.v.pane == Pane::Lyrics;
                 if lyrics_on {
-                    ui.painter().fill(l_rect, 7., APPLE_RED.fade(0.24));
+                    ui.painter().fill(l_rect, 7., APPLE_ACCENT.fade(0.22));
                 }
                 if icon(ui, "apple-lyrics", l_rect, Icon::Lyrics, tr("Lyrics"), lyrics_on) {
                     self.v.lyrics_open = !lyrics_on;
