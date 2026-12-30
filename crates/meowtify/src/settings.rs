@@ -157,7 +157,7 @@ impl Desk {
             body(self, ui);
             ui.spacing = old;
         });
-        let used_h = (ui.cursor.y - start.y - 6.).max(0.);
+        let used_h = (ui.cursor.y - start.y + 4.).max(0.);
         if (used_h - prev_h).abs() > 0.5 {
             ui.ctx.set(box_id, used_h);
             ui.ctx.request_repaint();
@@ -676,13 +676,20 @@ impl Desk {
             },
         );
 
-        // Ready-made & custom Themes gallery is compatible with Spotify ONLY
-        if css::spotify() {
+        // Show the Themes card only when themes exist for the active layout (Spotify or Liquid Glass).
+        let active_skin = self.extra.skin.unwrap_or_default();
+        if self.has_themes_for(active_skin) {
+            let (title, sub) = match active_skin {
+                Skin::Spotify => (tr("Spotify Themes"), tr("Ready-made and custom themes for Spotify layout")),
+                Skin::Glass => (tr("Liquid Glass Themes"), tr("Ready-made themes for Liquid Glass layout")),
+                Skin::Tidal => (tr("TIDAL Themes"), tr("Themes for TIDAL layout")),
+                Skin::AppleMusic => (tr("Apple Music Themes"), tr("Themes for Apple Music layout")),
+            };
             self.settings_card(
                 ui,
-                "appearance-spotify-themes",
-                tr("Spotify Themes"),
-                tr("Ready-made looks and custom themes — Spotify layout only"),
+                "appearance-layout-themes",
+                title,
+                sub,
                 |this, ui| {
                     this.theme_gallery(ui);
                 },

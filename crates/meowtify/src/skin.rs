@@ -3,8 +3,9 @@ use super::*;
 
 /// Miniature window preview for each built-in layout.
 fn preview(ui: &mut Ui, a: Rect, skin: Skin) {
-    let k = a.width() / 100.;
-    let at = |x: f32, y: f32, w: f32, h: f32| sub(a, x * k, y * k, w * k, h * k);
+    let kx = a.width() / 100.;
+    let ky = a.height() / 59.;
+    let at = |x: f32, y: f32, w: f32, h: f32| sub(a, x * kx, y * ky, w * kx, h * ky);
     let line = Color::white(0.32);
     let mut p = ui.painter();
     match skin {
@@ -115,20 +116,10 @@ fn preview(ui: &mut Ui, a: Rect, skin: Skin) {
     }
 }
 
-/// Small windows of a few of the shipped themes.
-fn themes_preview(ui: &mut Ui, a: Rect) {
-    let (w, h) = ((a.width() - 6.) * 0.5, (a.height() - 6.) * 0.5);
-    for (n, theme) in themes::shipped().iter().take(4).enumerate() {
-        let b = sub(a, (n % 2) as f32 * (w + 6.), (n / 2) as f32 * (h + 6.), w, h);
-        themes::preview_file(ui, b, theme);
-    }
-}
-
 /// What can be chosen as the look of the app.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Choice {
     Layout(Skin),
-    Themes,
 }
 impl Choice {
     pub const LAYOUTS: [Self; 4] = [
@@ -137,19 +128,11 @@ impl Choice {
         Self::Layout(Skin::AppleMusic),
         Self::Layout(Skin::Glass),
     ];
-    pub const ALL: [Self; 5] = [
-        Self::LAYOUTS[0],
-        Self::LAYOUTS[1],
-        Self::LAYOUTS[2],
-        Self::LAYOUTS[3],
-        Self::Themes,
-    ];
 }
 
 fn grid_cols(n: usize) -> usize {
     match n {
         4 => 2,
-        5 => 3,
         _ => n.max(1),
     }
 }
@@ -159,8 +142,8 @@ pub fn cards_height(w: f32, n: usize) -> f32 {
     let cols = grid_cols(n);
     let rows = (n + cols - 1) / cols;
     let cw = (w - 16. * (cols - 1) as f32) / cols as f32;
-    let pic_h = (cw - 24.) * 0.50;
-    let ch = pic_h + 84.;
+    let pic_h = (cw - 24.) * 0.52;
+    let ch = pic_h + 88.;
     rows as f32 * ch + (rows.saturating_sub(1)) as f32 * 14.
 }
 
@@ -174,10 +157,8 @@ pub fn cards(ui: &mut Ui, a: Rect, choices: &[Choice], on: Option<Choice>) -> Op
     let h = (a.height() - gap_y * (rows.saturating_sub(1)) as f32) / rows as f32;
     let mut picked = None;
     for (n, &choice) in choices.iter().enumerate() {
-        let name = match choice {
-            Choice::Layout(skin) => Skin::ALL.iter().find(|s| s.0 == skin).map_or("", |s| s.1),
-            Choice::Themes => tr("Themes"),
-        };
+        let Choice::Layout(skin) = choice;
+        let name = Skin::ALL.iter().find(|s| s.0 == skin).map_or("", |s| s.1);
         let col = n % cols;
         let row = n / cols;
         let b = sub(a, col as f32 * (w + gap_x), row as f32 * (h + gap_y), w, h);
@@ -185,31 +166,16 @@ pub fn cards(ui: &mut Ui, a: Rect, choices: &[Choice], on: Option<Choice>) -> Op
         let t = ui.ctx.animate_bool(r.id.with("on"), on == Some(choice), Tuning::SNAP);
         ui.painter().fill(b, 12., Color::white(0.06 + 0.05 * hv));
         ui.painter().stroke(b, 12., 2., accent_color().fade(t.max(hv * 0.5)));
-        let pic = sub(b, 12., 12., w - 24., (w - 24.) * 0.50);
-        let what = match choice {
-            Choice::Layout(skin) => {
-                preview(ui, pic, skin);
-                match skin {
-                    Skin::Spotify => tr("Classic flat dark layout. Lightest on the GPU."),
-                    Skin::Tidal => tr("Pure black, crisp white controls, sharp covers."),
-                    Skin::AppleMusic => tr("Flat matte dark layout with floating capsule player."),
-                    Skin::Glass => tr("Blurred glass over the artwork."),
-                }
-            }
-            Choice::Themes => {
-                themes_preview(ui, pic);
-                tr("Ready-made looks, and those you make.")
-            }
+        let pic = sub(b, 12., 12., w - 24., (w - 24.) * 0.52);
+        preview(ui, pic, skin);
+        let what = match skin {
+            Skin::Spotify => tr("Classic flat dark layout. Lightest on the GPU."),
+            Skin::Tidal => tr("Pure black, crisp white controls, sharp covers."),
+            Skin::AppleMusic => tr("Flat matte dark layout with floating capsule player."),
+            Skin::Glass => tr("Blurred glass over the artwork."),
         };
-        match choice {
-            Choice::Layout(skin) => {
-                ui_variants::brand_mark(ui, sub(b, 14., pic.height() + 22., 20., 20.), skin);
-                text(ui, sub(b, 40., pic.height() + 20., w - 54., 24.), name, 16., Weight::Bold, WHITE);
-            }
-            Choice::Themes => {
-                text(ui, sub(b, 14., pic.height() + 20., w - 28., 24.), name, 16., Weight::Bold, WHITE);
-            }
-        }
+        ui_variants::brand_mark(ui, sub(b, 14., pic.height() + 22., 20., 20.), skin);
+        text(ui, sub(b, 40., pic.height() + 20., w - 54., 24.), name, 16., Weight::Bold, WHITE);
         let l = clamp(ui, what, 12.5, Weight::Regular, w - 28., 2);
         ui.painter().text(vec2(b.left() + 14., pic.bottom() + 34.), &l, muted_color());
         if r.clicked() {
@@ -230,10 +196,7 @@ pub fn choose(ctx: &mut Context) -> Option<Skin> {
         center(ui, sub(area, 0., 48., w, 24.), tr("You can switch at any time in Settings."), 15., Weight::Regular, MUTED);
         cards(ui, sub(area, 0., 102., w, h), &Choice::LAYOUTS, None)
     })
-    .and_then(|choice| match choice {
-        Choice::Layout(skin) => Some(skin),
-        Choice::Themes => None,
-    })
+    .map(|Choice::Layout(skin)| skin)
 }
 
 /// Stores the initial skin before sign-in. Afterwards [`Desk::save`] persists it.
@@ -266,12 +229,11 @@ impl Desk {
             self.request_mix_action(mixer::MixAction::ChangeSkin(skin), ctx);
             return;
         }
-        // Preset gallery themes are Spotify-only; clear them when switching to any other layout.
-        if skin != Skin::Spotify {
+        // Clear a gallery preset theme only when its target layout doesn't match the new skin.
+        let theme_layout = self.themes.layout(self.effective_theme());
+        if theme_layout.is_some() && theme_layout != Some(skin) {
             self.v.gallery = false;
-            if self.whole_theme() {
-                self.extra.theme.clear();
-            }
+            self.extra.theme.clear();
         }
         self.extra.skin = Some(skin);
         css::set_skin(skin);

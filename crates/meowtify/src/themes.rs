@@ -299,23 +299,34 @@ impl Desk {
         }
     }
 
-    /// Whole themes: those that come with the app, and those of the listener.
+    /// Returns whether any shipped or custom gallery themes exist for `skin`.
+    pub fn has_themes_for(&self, skin: Skin) -> bool {
+        let has_own = skin == Skin::Spotify && !self.themes.list.is_empty();
+        has_own || gallery::all().iter().any(|t| t.layout == Some(skin))
+    }
+
+    /// Whole themes filtered strictly to the active layout (`Spotify`, `Liquid Glass`, etc.).
     pub fn theme_gallery(&mut self, ui: &mut Ui) {
         let now = self.extra.skin.unwrap_or_default();
         let on = self.effective_theme();
-        // Liquid Glass has the themes of the app. One that somebody made for it before stays while it is chosen.
-        let own = self.themes.list.iter().filter(|t| css::spotify() || t.id == on);
+        let own = self.themes.list.iter().filter(|_| now == Skin::Spotify);
+        let shipped = gallery::all().iter().filter(|t| t.layout == Some(now));
         let all: Vec<_> = own
-            .chain(gallery::all())
+            .chain(shipped)
             .map(|t| {
                 let skin = self.themes.layout(&t.id).unwrap_or(now);
                 Card { id: &t.id, name: &t.name, colors: Base::File(t.colors).colors(skin), skin }
             })
             .collect();
+        if all.is_empty() {
+            return;
+        }
         if let Some(id) = cards(ui, on, THEMES_IN_ROW, &all) {
             self.set_theme(ui.ctx, &id);
         }
-        self.own_themes(ui);
+        if now == Skin::Spotify {
+            self.own_themes(ui);
+        }
     }
     /// Whether the chosen theme is one of the gallery, and not only colors.
     pub fn whole_theme(&self) -> bool {
