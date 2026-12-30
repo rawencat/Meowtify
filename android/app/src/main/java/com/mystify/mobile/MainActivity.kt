@@ -54,6 +54,9 @@ import com.mystify.mobile.ui.screens.PlaylistDetailScreen
 import com.mystify.mobile.ui.screens.ProfileSideDrawer
 import com.mystify.mobile.ui.screens.SearchScreen
 import com.mystify.mobile.ui.screens.SettingsScreen
+import com.mystify.mobile.ui.screens.TidalHomeScreen
+import com.mystify.mobile.ui.screens.TidalPlaylistDetailScreen
+import com.mystify.mobile.ui.screens.TidalSearchScreen
 import com.mystify.mobile.ui.theme.MystifyColors
 import com.mystify.mobile.ui.theme.MystifyTheme
 import kotlinx.coroutines.Dispatchers
@@ -199,60 +202,115 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                 onClearAllDownloads = { repository.clearAllDownloads() }
             )
 
-            openCollection != null -> PlaylistDetailScreen(
-                collection = openCollection,
-                state = state,
-                onBack = { openCollectionUri = null },
-                onPlayTrack = { track ->
-                    repository.playTrack(
-                        trackUri = track.uri,
-                        contextUris = openCollection.trackUris,
-                        contextLabel = openCollection.title,
-                        contextUri = openCollection.uri
+            openCollection != null -> {
+                if (state.uiStyle == UiStyle.TIDAL) {
+                    TidalPlaylistDetailScreen(
+                        collection = openCollection,
+                        state = state,
+                        onBack = { openCollectionUri = null },
+                        onPlayTrack = { track ->
+                            repository.playTrack(
+                                trackUri = track.uri,
+                                contextUris = openCollection.trackUris,
+                                contextLabel = openCollection.title,
+                                contextUri = openCollection.uri
+                            )
+                        },
+                        onPlayAll = { shuffle ->
+                            val playable = state.tracksFor(openCollection).filter { state.canPlay(it) }
+                            val pick = if (shuffle) playable.randomOrNull() else playable.firstOrNull()
+                            if (pick != null) {
+                                repository.playTrack(
+                                    trackUri = pick.uri,
+                                    contextUris = openCollection.trackUris,
+                                    contextLabel = openCollection.title,
+                                    contextUri = openCollection.uri
+                                )
+                            }
+                        },
+                        onToggleCollectionDownload = { repository.toggleCollectionDownload(openCollection.uri) },
+                        onToggleTrackDownload = { track -> repository.toggleTrackDownload(track.uri) },
+                        onToggleLike = { track -> repository.toggleLike(track.uri) }
                     )
-                },
-                onPlayAll = { shuffle ->
-                    val playable = state.tracksFor(openCollection).filter { state.canPlay(it) }
-                    val pick = if (shuffle) playable.randomOrNull() else playable.firstOrNull()
-                    if (pick != null) {
-                        repository.playTrack(
-                            trackUri = pick.uri,
-                            contextUris = openCollection.trackUris,
-                            contextLabel = openCollection.title,
-                            contextUri = openCollection.uri
-                        )
-                    }
-                },
-                onToggleCollectionDownload = { repository.toggleCollectionDownload(openCollection.uri) },
-                onCancelDownload = { repository.cancelActiveDownload() },
-                onToggleTrackDownload = { track -> repository.toggleTrackDownload(track.uri) },
-                onToggleLike = { track -> repository.toggleLike(track.uri) },
-                onGoToDownloads = {
-                    openCollectionUri = null
-                    selectedTab = AppTab.DOWNLOADS
+                } else {
+                    PlaylistDetailScreen(
+                        collection = openCollection,
+                        state = state,
+                        onBack = { openCollectionUri = null },
+                        onPlayTrack = { track ->
+                            repository.playTrack(
+                                trackUri = track.uri,
+                                contextUris = openCollection.trackUris,
+                                contextLabel = openCollection.title,
+                                contextUri = openCollection.uri
+                            )
+                        },
+                        onPlayAll = { shuffle ->
+                            val playable = state.tracksFor(openCollection).filter { state.canPlay(it) }
+                            val pick = if (shuffle) playable.randomOrNull() else playable.firstOrNull()
+                            if (pick != null) {
+                                repository.playTrack(
+                                    trackUri = pick.uri,
+                                    contextUris = openCollection.trackUris,
+                                    contextLabel = openCollection.title,
+                                    contextUri = openCollection.uri
+                                )
+                            }
+                        },
+                        onToggleCollectionDownload = { repository.toggleCollectionDownload(openCollection.uri) },
+                        onCancelDownload = { repository.cancelActiveDownload() },
+                        onToggleTrackDownload = { track -> repository.toggleTrackDownload(track.uri) },
+                        onToggleLike = { track -> repository.toggleLike(track.uri) },
+                        onGoToDownloads = {
+                            openCollectionUri = null
+                            selectedTab = AppTab.DOWNLOADS
+                        }
+                    )
                 }
-            )
+            }
 
             else -> when (selectedTab) {
-                AppTab.HOME -> HomeScreen(
-                    state = state,
-                    onOpenCollection = { openPlaylist(it.uri) },
-                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
-                    onToggleOfflineMode = {
-                        repository.updateDownloadConfig { it.copy(forceOfflineMode = !it.forceOfflineMode) }
-                    },
-                    onSelectAccent = { repository.setAccentPreset(it) },
-                    onOpenSettings = { showSettings = true },
-                    onOpenProfileDrawer = { showProfileDrawer = true }
-                )
+                AppTab.HOME -> {
+                    if (state.uiStyle == UiStyle.TIDAL) {
+                        TidalHomeScreen(
+                            state = state,
+                            onOpenCollection = { openPlaylist(it.uri) },
+                            onOpenSettings = { showSettings = true },
+                            onOpenProfileDrawer = { showProfileDrawer = true }
+                        )
+                    } else {
+                        HomeScreen(
+                            state = state,
+                            onOpenCollection = { openPlaylist(it.uri) },
+                            onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
+                            onToggleOfflineMode = {
+                                repository.updateDownloadConfig { it.copy(forceOfflineMode = !it.forceOfflineMode) }
+                            },
+                            onSelectAccent = { repository.setAccentPreset(it) },
+                            onOpenSettings = { showSettings = true },
+                            onOpenProfileDrawer = { showProfileDrawer = true }
+                        )
+                    }
+                }
 
-                AppTab.SEARCH -> SearchScreen(
-                    state = state,
-                    onPlayTrack = { repository.playTrack(it.uri) },
-                    onToggleDownload = { repository.toggleTrackDownload(it.uri) },
-                    onToggleLike = { repository.toggleLike(it.uri) },
-                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS }
-                )
+                AppTab.SEARCH -> {
+                    if (state.uiStyle == UiStyle.TIDAL) {
+                        TidalSearchScreen(
+                            state = state,
+                            onPlayTrack = { repository.playTrack(it.uri) },
+                            onToggleDownload = { repository.toggleTrackDownload(it.uri) },
+                            onToggleLike = { repository.toggleLike(it.uri) }
+                        )
+                    } else {
+                        SearchScreen(
+                            state = state,
+                            onPlayTrack = { repository.playTrack(it.uri) },
+                            onToggleDownload = { repository.toggleTrackDownload(it.uri) },
+                            onToggleLike = { repository.toggleLike(it.uri) },
+                            onGoToDownloads = { selectedTab = AppTab.DOWNLOADS }
+                        )
+                    }
+                }
 
                 AppTab.LIBRARY -> LibraryScreen(
                     state = state,
@@ -303,7 +361,8 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                     onOpenNowPlaying = { showNowPlaying = true },
                     onTogglePlay = { repository.togglePlayPause() },
                     onToggleLike = { repository.toggleLike(currentTrack.uri) },
-                    onDismiss = { repository.dismissLastPlayback() }
+                    onDismiss = { repository.dismissLastPlayback() },
+                    onNext = { repository.skipNext() }
                 )
             }
             BottomNavBar(
@@ -385,7 +444,10 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                         val idx = eqPresetList.indexOf(state.player.eq.preset)
                         repository.setEqPreset(eqPresetList[(idx + 1) % eqPresetList.size])
                     },
-                    onCycleSleepTimer = { repository.cycleSleepTimer() },
+                    onSetSleepTimerMinutes = { repository.setSleepTimerMinutes(it) },
+                    onSetSleepEndOfTrack = { repository.setSleepEndOfTrack() },
+                    onRefreshDevices = { repository.refreshConnectDevices() },
+                    onSelectDevice = { repository.transferToDevice(it) },
                     onSetPitch = { repository.setPitchSemitones(it) },
                     onSetSpeed = { repository.setPlaybackSpeed(it) },
                     onSetEffect = { repository.setEqEffect(it) },

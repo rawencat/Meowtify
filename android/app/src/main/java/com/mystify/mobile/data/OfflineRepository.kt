@@ -44,7 +44,9 @@ data class MystifyUiState(
     val stats: ListeningStats = ListeningStats(),
     val lastPlaybackDismissed: Boolean = false,
     val customWallpaperPath: String? = null,
-    val wallpaperDim: Float = 0.52f
+    val wallpaperDim: Float = 0.52f,
+    val connectDevices: List<ConnectDevice> = emptyList(),
+    val isLoadingDevices: Boolean = false
 ) {
     /** Top 4 recently opened playlists (falls back to first 4 library items). */
     val recentFourCollections: List<PlaylistCollection>
@@ -589,9 +591,23 @@ class OfflineRepository(private val context: Context) {
         var lastNativeError: String? = null
         var lastObservedUri: String? = null
         var lastPersistMs = 0L
+        var lastPresenceMs = 0L
         playbackJob = scope.launch {
             while (isActive) {
                 delay(250L)
+                val nowWall = System.currentTimeMillis()
+                // Enforce active sleep timer countdown
+                val timerEnd = _state.value.player.sleepTimerEndMs
+                if (timerEnd > 0L && nowWall >= timerEnd) {
+                    _state.update {
+                        it.copy(
+                            player = it.player.copy(sleepTimerMinutes = 0, sleepTimerEndMs = 0L, isPlaying = false),
+                            statusMessage = "Sleep timer finished — playback paused"
+                        )
+                    }
+                    withContext(Dispatchers.IO) { MystifyNative.togglePause() }
+                }
+
                 val snap = _state.value
                 val current = snap.player.currentTrackUri?.let { snap.tracks[it] } ?: continue
                 if (snap.auth.loggedIn && current.rawJson != null) {
@@ -612,6 +628,8 @@ class OfflineRepository(private val context: Context) {
                         val liveColor = obj.optLong("color", 0xFF455A64L) or 0xFF000000L
                         val liveDuration = obj.optLong("duration_ms", 0L)
                         val liveCtxLabel = obj.optString("context_label").takeIf { it.isNotBlank() }
+                        val liveCtxUri = obj.optString("context_uri")
+                        val liveFormat = obj.optString("format_label").takeIf { it.isNotBlank() }
                         val liveShuffle = obj.optBoolean("shuffle", snap.player.shuffle)
                         val liveRepeat = when (obj.optString("repeat")) {
                             "Context" -> RepeatMode.ALL
@@ -623,11 +641,29 @@ class OfflineRepository(private val context: Context) {
                         val trackChanged = liveUri.isNotBlank() && liveUri != lastObservedUri
 
                         if (trackChanged) {
+                            // End-of-track sleep timer check
+                            if (snap.player.sleepEndOfTrack && lastObservedUri != null) {
+                                _state.update {
+                                    it.copy(
+                                        player = it.player.copy(sleepEndOfTrack = false, sleepTimerMinutes = 0, isPlaying = false),
+                                        statusMessage = "Sleep timer: stopped after track"
+                                    )
+                                }
+                                withContext(Dispatchers.IO) { MystifyNative.togglePause() }
+                            }
                             lastObservedUri = liveUri
                             lastNativeError = null
                             loadLyricsForTrack(liveUri)
                             loadCanvasForTrack(liveUri)
                             recordPlay(liveTitle.ifBlank { current.title }, liveArtists.ifBlank { current.artistNames })
+                        }
+
+                        // Report live presence to Spotify so Stats & Discord Rich Presence reflect what you play
+                        if (snap.auth.loggedIn && liveUri.isNotBlank() && (trackChanged || nowWall - lastPresenceMs > 12_000L)) {
+                            lastPresenceMs = nowWall
+                            scope.launch(Dispatchers.IO) {
+                                MystifyNative.reportPresence(liveUri, liveCtxUri, posMs, isPlaying)
+                            }
                         }
 
                         _state.update { s ->
@@ -657,6 +693,8 @@ class OfflineRepository(private val context: Context) {
                                 player = s.player.copy(
                                     currentTrackUri = if (liveUri.isNotBlank()) liveUri else s.player.currentTrackUri,
                                     contextLabel = liveCtxLabel ?: s.player.contextLabel,
+                                    contextUri = liveCtxUri.ifBlank { s.player.contextUri },
+                                    formatLabel = liveFormat ?: s.player.formatLabel,
                                     positionMs = posMs,
                                     isPlaying = isPlaying || obj.optBoolean("audio_loading", false),
                                     shuffle = liveShuffle,
@@ -1017,6 +1055,101 @@ class OfflineRepository(private val context: Context) {
         JSONObject(uiPrefsFile.readText()).optDouble("wallpaper_dim", 0.52).toFloat().coerceIn(0.15f, 0.9f)
     }.getOrDefault(0.52f)
 
+    fun setSleepTimerMinutes(minutes: Int) {
+        if (minutes <= 0) {
+            _state.update {
+                it.copy(
+                    player = it.player.copy(sleepTimerMinutes = 0, sleepTimerEndMs = 0L, sleepEndOfTrack = false),
+                    statusMessage = "Sleep timer turned off"
+                )
+            }
+            return
+        }
+        val endMs = System.currentTimeMillis() + minutes * 60_000L
+        _state.update {
+            it.copy(
+                player = it.player.copy(sleepTimerMinutes = minutes, sleepTimerEndMs = endMs, sleepEndOfTrack = false),
+                statusMessage = "Sleep timer set for $minutes min"
+            )
+        }
+    }
+
+    fun setSleepEndOfTrack() {
+        _state.update {
+            it.copy(
+                player = it.player.copy(sleepTimerMinutes = -1, sleepTimerEndMs = 0L, sleepEndOfTrack = true),
+                statusMessage = "Playback will stop at end of this track"
+            )
+        }
+    }
+
+    fun refreshConnectDevices() {
+        _state.update { it.copy(isLoadingDevices = true) }
+        val thisPhone = ConnectDevice(
+            id = "this_phone",
+            name = "This phone (Mystify)",
+            type = "Smartphone",
+            isActive = true,
+            isThisPhone = true,
+            volumePercent = (_state.value.player.volume * 100).toInt()
+        )
+        scope.launch(Dispatchers.IO) {
+            val list = mutableListOf(thisPhone)
+            if (_state.value.auth.loggedIn && !_state.value.isOffline) {
+                val raw = MystifyNative.listDevices()
+                val obj = runCatching { JSONObject(raw) }.getOrNull()
+                val arr = obj?.optJSONArray("devices")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val d = arr.getJSONObject(i)
+                        val id = d.optString("id")
+                        if (id.isNotBlank()) {
+                            list.add(
+                                ConnectDevice(
+                                    id = id,
+                                    name = d.optString("name", "Spotify Device"),
+                                    type = d.optString("type", "Speaker"),
+                                    isActive = d.optBoolean("is_active", false),
+                                    isThisPhone = false,
+                                    volumePercent = d.optInt("volume_percent", 100)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            _state.update { it.copy(connectDevices = list, isLoadingDevices = false) }
+        }
+    }
+
+    fun transferToDevice(device: ConnectDevice) {
+        if (device.isThisPhone) {
+            _state.update {
+                it.copy(
+                    connectDevices = it.connectDevices.map { d -> d.copy(isActive = d.isThisPhone) },
+                    statusMessage = "Playing on This phone (Mystify)"
+                )
+            }
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.transferPlayback(device.id)
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            if (obj?.optBoolean("ok", false) == true) {
+                _state.update {
+                    it.copy(
+                        connectDevices = it.connectDevices.map { d -> d.copy(isActive = d.id == device.id) },
+                        statusMessage = "Transferred playback to ${device.name}"
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(statusMessage = obj?.optString("error") ?: "Could not transfer to ${device.name}")
+                }
+            }
+        }
+    }
+
     fun cycleSleepTimer() {
         val next = when (_state.value.player.sleepTimerMinutes) {
             0 -> 15
@@ -1024,12 +1157,7 @@ class OfflineRepository(private val context: Context) {
             30 -> 60
             else -> 0
         }
-        _state.update {
-            it.copy(
-                player = it.player.copy(sleepTimerMinutes = next),
-                statusMessage = if (next == 0) "Sleep timer off" else "Sleep timer set to $next min"
-            )
-        }
+        setSleepTimerMinutes(next)
     }
 
     // -----------------------------------------------------------------------

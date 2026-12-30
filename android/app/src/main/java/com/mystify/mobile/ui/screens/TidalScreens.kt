@@ -1,0 +1,447 @@
+package com.mystify.mobile.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mystify.mobile.data.MystifyUiState
+import com.mystify.mobile.data.PlaylistCollection
+import com.mystify.mobile.data.Track
+import com.mystify.mobile.ui.components.ArtworkBox
+import com.mystify.mobile.ui.components.QuickPickGridSkeleton
+import com.mystify.mobile.ui.components.TrackRowSkeleton
+import com.mystify.mobile.ui.components.iconForCollection
+import com.mystify.mobile.ui.theme.LocalUiTokens
+
+/**
+ * 1:1 TIDAL Home screen matching Screenshot 4.
+ */
+@Composable
+fun TidalHomeScreen(
+    state: MystifyUiState,
+    onOpenCollection: (PlaylistCollection) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenProfileDrawer: () -> Unit
+) {
+    val tokens = LocalUiTokens.current
+    var selectedChip by remember { mutableStateOf("For you") }
+    val bg = if (state.customWallpaperPath != null) Color.Transparent else Color.Black
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(
+            top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
+            bottom = 148.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+        )
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Home",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.weight(1f).clickable { onOpenProfileDrawer() }
+                )
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(23.dp))
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("For you", "Staff Picks", "Uploads").forEach { tab ->
+                    val active = selectedChip == tab
+                    Surface(
+                        color = if (active) Color.White else Color(0xFF1C1C20),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.clickable { selectedChip = tab }
+                    ) {
+                        Text(
+                            text = tab,
+                            color = if (active) Color.Black else Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item {
+            val quickPicks = state.collections.take(6)
+            if (quickPicks.isEmpty() && state.isLoadingLibrary) {
+                QuickPickGridSkeleton()
+            } else {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickPicks.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            pair.forEach { col ->
+                                Surface(
+                                    color = if (state.customWallpaperPath != null) Color(0x99161618) else tokens.surface,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.weight(1f).height(52.dp).clickable { onOpenCollection(col) }
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        ArtworkBox(col.artColorStart, col.artColorEnd, 52.dp, 4.dp, icon = iconForCollection(col.kind, col.uri), artUrl = col.artUrl)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                            Text(col.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(col.owner, color = Color(0xFF9A9AA2), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Albums you'll enjoy", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("View all", color = Color(0xFF9A9AA2), fontSize = 12.sp)
+            }
+        }
+        val enjoy = state.collections.take(4)
+        items(enjoy.chunked(2)) { pair ->
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { col ->
+                    Column(modifier = Modifier.weight(1f).clickable { onOpenCollection(col) }) {
+                        ArtworkBox(
+                            colorStart = col.artColorStart,
+                            colorEnd = col.artColorEnd,
+                            size = 180.dp,
+                            cornerRadius = 6.dp,
+                            icon = iconForCollection(col.kind, col.uri),
+                            artUrl = col.artUrl,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(col.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(col.owner, color = Color(0xFF9A9AA2), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * 1:1 TIDAL Search screen matching Screenshot 3.
+ */
+@Composable
+fun TidalSearchScreen(
+    state: MystifyUiState,
+    onPlayTrack: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val bg = if (state.customWallpaperPath != null) Color.Transparent else Color.Black
+
+    val results = remember(query, state.tracks) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) emptyList()
+        else state.tracks.values.filter {
+            it.title.lowercase().contains(q) || it.artistNames.lowercase().contains(q)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(
+            top = 12.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
+            bottom = 148.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+        )
+    ) {
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search", color = Color(0xFF6A6A72)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Color.Black) },
+                singleLine = true,
+                shape = RoundedCornerShape(4.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedTextColor = Color.Black,
+                    unfocusedTextColor = Color.Black
+                ),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (query.isBlank()) {
+            item {
+                TidalChipShelf("Genres", listOf("Hip-Hop", "Pop", "R&B / Soul", "Rock", "Electronic")) { query = it }
+                TidalChipShelf("Moods & Activities", listOf("Best of 2026", "Winter", "For DJs", "Focus", "Workout")) { query = it }
+                TidalChipShelf("Decades", listOf("1950s", "1960s", "1970s", "1980s", "2000s", "2020s")) { query = it }
+                Spacer(Modifier.height(14.dp))
+                TidalBrowseRow(Icons.Filled.CalendarToday, "New") { query = "a" }
+                TidalBrowseRow(Icons.Filled.EmojiEvents, "Top") { query = "e" }
+                TidalBrowseRow(Icons.Filled.SurroundSound, "Dolby Atmos") { query = "o" }
+                TidalBrowseRow(Icons.Filled.VideoLibrary, "Videos") { query = "i" }
+            }
+        } else {
+            items(results, key = { it.uri }) { track ->
+                val isGrayed = !state.canPlay(track)
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(horizontal = 16.dp, vertical = 9.dp).alpha(if (isGrayed) 0.5f else 1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ArtworkBox(track.artColorStart, track.artColorEnd, 48.dp, 4.dp, grayedOut = isGrayed, artUrl = track.artUrl)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(track.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artistNames, color = Color(0xFF9A9AA2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { onToggleLike(track) }) {
+                        Icon(if (track.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TidalChipShelf(title: String, chips: List<String>, onClickChip: (String) -> Unit) {
+    Column(modifier = Modifier.padding(vertical = 10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Surface(color = Color(0xFF1F1F24), shape = RoundedCornerShape(14.dp)) {
+                Text("VIEW AS LIST", color = Color(0xFFB5B5BC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            }
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(chips) { label ->
+                Surface(color = Color(0xFF28282E), shape = RoundedCornerShape(10.dp), modifier = Modifier.clickable { onClickChip(label) }) {
+                    Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TidalBrowseRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * 1:1 TIDAL Album/Playlist Detail screen matching Screenshots 2 & 5.
+ */
+@Composable
+fun TidalPlaylistDetailScreen(
+    collection: PlaylistCollection,
+    state: MystifyUiState,
+    onBack: () -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onPlayAll: (Boolean) -> Unit,
+    onToggleCollectionDownload: () -> Unit,
+    onToggleTrackDownload: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit
+) {
+    val tokens = LocalUiTokens.current
+    val tracks = state.tracksFor(collection)
+    val dlCount = tracks.count { it.downloaded || it.isLocal }
+    val allDone = tracks.isNotEmpty() && dlCount == tracks.size
+    val tint = Color(collection.artColorStart)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(colors = listOf(tint.copy(alpha = 0.48f), Color.Black, Color.Black), endY = 920f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(
+            top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
+            bottom = 148.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+        )
+    ) {
+        item {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
+                    IconButton(onClick = {}) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Color.White) }
+                }
+
+                ArtworkBox(collection.artColorStart, collection.artColorEnd, 186.dp, 6.dp, icon = iconForCollection(collection.kind, collection.uri), artUrl = collection.artUrl)
+                Spacer(Modifier.height(14.dp))
+                Text(collection.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
+                Text("${collection.owner} • $dlCount of ${tracks.size} downloaded", color = Color(0xFFB5B5BC), fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Surface(color = tokens.qualityBadgeBg, shape = RoundedCornerShape(4.dp)) {
+                    Text("HIGH", color = tokens.qualityBadgeFg, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(color = Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(46.dp).clickable { onPlayAll(false) }) {
+                        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(color = Color(0xFF232328), shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(46.dp).clickable { onPlayAll(true) }) {
+                        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Shuffle, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Shuffle", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TidalActionIcon(Icons.Filled.FavoriteBorder, "Add") {}
+                    TidalActionIcon(Icons.Filled.Info, "Credits") {}
+                    TidalActionIcon(if (allDone) Icons.Filled.CheckCircle else Icons.Filled.ArrowDownward, "Download", tint = if (allDone) tokens.qualityBadgeFg else Color.White) { onToggleCollectionDownload() }
+                    TidalActionIcon(Icons.Filled.Share, "Share") {}
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Download", color = Color(0xFF9A9AA2), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = allDone, onCheckedChange = { onToggleCollectionDownload() }, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White))
+                }
+            }
+        }
+
+        if (tracks.isEmpty()) {
+            if (state.isLoadingCollection) {
+                items(8) { TrackRowSkeleton() }
+            }
+        } else {
+            itemsIndexed(tracks, key = { _, t -> t.uri }) { idx, track ->
+                val isGrayed = !state.canPlay(track)
+                val isCurrent = state.player.currentTrackUri == track.uri
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(horizontal = 16.dp, vertical = 11.dp).alpha(if (isGrayed) 0.45f else 1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("${idx + 1}", color = if (isCurrent) tokens.qualityBadgeFg else Color(0xFF8C8C94), fontSize = 13.sp, modifier = Modifier.width(26.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(track.title, color = if (isCurrent) tokens.qualityBadgeFg else Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (track.explicit) {
+                                Spacer(Modifier.width(5.dp))
+                                Surface(color = Color(0xFF2C2C32), shape = RoundedCornerShape(3.dp)) {
+                                    Text("E", color = Color(0xFFB5B5BC), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                }
+                            }
+                        }
+                        Text(if (isGrayed) "${track.artistNames} • Not downloaded" else track.artistNames, color = Color(0xFF8C8C94), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (track.downloaded || track.isLocal) {
+                        Icon(Icons.Filled.CheckCircle, null, tint = tokens.qualityBadgeFg, modifier = Modifier.size(16.dp).padding(end = 4.dp))
+                    }
+                    IconButton(onClick = { onToggleTrackDownload(track) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Color(0xFF8C8C94), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TidalActionIcon(icon: ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }.padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = Color(0xFFB5B5BC), fontSize = 11.sp)
+    }
+}

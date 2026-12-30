@@ -41,30 +41,29 @@ fun MystifyTheme(
     uiStyle: UiStyle = UiStyle.SPOTIFY,
     content: @Composable () -> Unit
 ) {
-    val isApple = uiStyle == UiStyle.APPLE_MUSIC
-    val accent = if (isApple && accentPreset == AccentPreset.SPOTIFY_GREEN) {
-        MystifyColors.AppleAccent
-    } else {
-        accentPreset.color
+    val tokens = UiThemeManager.tokensFor(uiStyle)
+    val accent = when (uiStyle) {
+        UiStyle.TIDAL -> Color.White
+        UiStyle.APPLE_MUSIC -> if (accentPreset == AccentPreset.SPOTIFY_GREEN) tokens.defaultAccent else accentPreset.color
+        UiStyle.SPOTIFY -> accentPreset.color
     }
-    val bg = if (isApple) MystifyColors.AppleBackground else MystifyColors.Background
-    val surf = if (isApple) MystifyColors.AppleSurface else MystifyColors.Surface
     val colorScheme = darkColorScheme(
         primary = accent,
-        onPrimary = if (isApple) Color.White else Color.Black,
+        onPrimary = tokens.onAccent,
         secondary = accent.copy(alpha = 0.85f),
-        background = bg,
+        background = tokens.background,
         onBackground = MystifyColors.TextPrimary,
-        surface = surf,
+        surface = tokens.surface,
         onSurface = MystifyColors.TextPrimary,
-        surfaceVariant = MystifyColors.SurfaceElevated,
+        surfaceVariant = tokens.surfaceElevated,
         onSurfaceVariant = MystifyColors.TextSecondary,
         error = MystifyColors.Danger
     )
 
     CompositionLocalProvider(
         LocalAccentColor provides accent,
-        LocalUiStyle provides uiStyle
+        LocalUiStyle provides uiStyle,
+        LocalUiTokens provides tokens
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

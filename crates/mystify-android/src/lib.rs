@@ -1216,3 +1216,121 @@ pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeCreate
     });
     string_to_jstring(env, &out)
 }
+
+// ---------------------------------------------------------------------------
+// Spotify Connect Devices, Transfer & Real Presence Reporting (Discord/Stats)
+// ---------------------------------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeListDevices(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+) -> *mut c_void {
+    let Some(session) = current_session() else {
+        return string_to_jstring(env, &json!({ "devices": [] }).to_string());
+    };
+    let out = rt().block_on(async {
+        let api = ApiClient::from_session(&session);
+        match api.get_json("https://api.spotify.com/v1/me/player/devices").await {
+            Ok(v) => {
+                let arr = v
+                    .get("devices")
+                    .and_then(|d| d.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                json!({ "devices": arr }).to_string()
+            }
+            Err(e) => json!({ "devices": [], "error": e.to_string() }).to_string(),
+        }
+    });
+    string_to_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeTransferPlayback(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    device_id: *mut c_void,
+) -> *mut c_void {
+    let id = jstring_to_string(env, device_id);
+    let Some(session) = current_session() else {
+        return string_to_jstring(env, &json_err("Not signed in"));
+    };
+    let out = rt().block_on(async {
+        let api = ApiClient::from_session(&session);
+        let token = match session.token().await {
+            Ok(t) => t,
+            Err(e) => return json_err(e),
+        };
+        let body = json!({
+            "device_ids": [id],
+            "play": true
+        });
+        let client = mystify_core::proxy::client_builder().build();
+        let Ok(client) = client else {
+            return json_err("HTTP client failed");
+        };
+        match client
+            .put("https://api.spotify.com/v1/me/player")
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => {
+                let _ = api;
+                json!({ "ok": true }).to_string()
+            }
+            Ok(resp) => json_err(format!("Transfer failed (HTTP {})", resp.status().as_u16())),
+            Err(e) => json_err(e),
+        }
+    });
+    string_to_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeReportPresence(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    track_uri: *mut c_void,
+    context_uri: *mut c_void,
+    position_ms: c_longlong,
+    is_playing: u8,
+) -> u8 {
+    let t_uri = jstring_to_string(env, track_uri);
+    let c_uri = jstring_to_string(env, context_uri);
+    let Some(session) = current_session() else {
+        return 0;
+    };
+    let dev_id = user_data::stable_device_id();
+    let ok = rt().block_on(async {
+        let Ok(token) = session.token().await else {
+            return false;
+        };
+        let Ok(client) = mystify_core::proxy::client_builder().build() else {
+            return false;
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        // Publish live presence so Spotify Friend Activity & Discord Rich Presence update!
+        let payload = json!({
+            "timestamp": now_ms,
+            "context_uri": c_uri,
+            "track_uri": t_uri,
+            "position_ms": position_ms.max(0),
+            "is_playing": is_playing != 0,
+            "device_id": dev_id
+        });
+        let resp = client
+            .post("https://spclient.wg.spotify.com/presence2/publish/user/")
+            .bearer_auth(&token)
+            .header("Content-Type", "application/json")
+            .json(&payload)
+            .send()
+            .await;
+        resp.is_ok()
+    });
+    u8::from(ok)
+}

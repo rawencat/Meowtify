@@ -44,9 +44,19 @@ enum class AccentPreset(val label: String, val color: Color) {
 }
 
 enum class UiStyle(val label: String, val subtitle: String) {
-    SPOTIFY("Spotify Normal", "Flat dark surfaces & classic controls"),
-    APPLE_MUSIC("Apple Music 2026", "Liquid glass, glowing lyrics & live art")
+    SPOTIFY("Spotify", "Classic dark green theme, rounded artwork & 4-line lyrics"),
+    APPLE_MUSIC("Apple Music", "iOS 26 liquid glass, red accent & floating controls"),
+    TIDAL("TIDAL", "Pure pitch-black Hi-Fi UI, white Play CTAs & cyan/gold badges")
 }
+
+data class ConnectDevice(
+    val id: String,
+    val name: String,
+    val type: String,
+    val isActive: Boolean = false,
+    val isThisPhone: Boolean = false,
+    val volumePercent: Int = 100
+)
 
 data class LyricSyllable(
     val startByte: Int,
@@ -211,13 +221,17 @@ data class EqConfig(
 data class PlayerSnapshot(
     val currentTrackUri: String? = null,
     val contextLabel: String = "Liked Songs",
+    val contextUri: String = "",
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val shuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val volume: Float = 1.0f,
+    val formatLabel: String = "24-BIT 44.1KHZ FLAC",
     val queueUris: List<String> = emptyList(),
     val lastRemovedQueue: Pair<Int, String>? = null,
     val eq: EqConfig = EqConfig(),
-    val sleepTimerMinutes: Int = 0
+    val sleepTimerMinutes: Int = 0,
+    val sleepTimerEndMs: Long = 0L,
+    val sleepEndOfTrack: Boolean = false
 )

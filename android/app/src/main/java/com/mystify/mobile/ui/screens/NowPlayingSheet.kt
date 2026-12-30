@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DevicesOther
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -94,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mystify.mobile.data.ConnectDevice
 import com.mystify.mobile.data.CoverImageCache
 import com.mystify.mobile.data.EqConfig
 import com.mystify.mobile.data.MystifyUiState
@@ -101,6 +104,7 @@ import com.mystify.mobile.data.RepeatMode as PlayerRepeatMode
 import com.mystify.mobile.data.Track
 import com.mystify.mobile.data.UiStyle
 import com.mystify.mobile.ui.components.ArtworkBox
+import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.components.WordByWordLyricText
 import com.mystify.mobile.ui.theme.LocalAccentColor
 import com.mystify.mobile.ui.theme.LocalUiStyle
@@ -127,18 +131,25 @@ fun NowPlayingSheet(
     onRemoveFromQueue: (Int) -> Unit,
     onUndoRemoveQueue: () -> Unit,
     onCycleEq: () -> Unit,
-    onCycleSleepTimer: () -> Unit = {},
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
+    onSetSleepEndOfTrack: () -> Unit = {},
+    onRefreshDevices: () -> Unit = {},
+    onSelectDevice: (ConnectDevice) -> Unit = {},
     onSetPitch: (Float) -> Unit = {},
     onSetSpeed: (Float) -> Unit = {},
     onSetEffect: (Int) -> Unit = {},
     onResetSpeedPitch: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
-    val isAppleMusic = LocalUiStyle.current == UiStyle.APPLE_MUSIC
+    val uiStyle = LocalUiStyle.current
+    val isAppleMusic = uiStyle == UiStyle.APPLE_MUSIC
+    val isTidal = uiStyle == UiStyle.TIDAL
     val context = LocalContext.current
 
     var subView by remember { mutableStateOf(PlayerSubView.ART) }
     var showMoreModal by remember { mutableStateOf(false) }
+    var showTimerModal by remember { mutableStateOf(false) }
+    var showDevicesModal by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragPositionMs by remember { mutableFloatStateOf(0f) }
@@ -176,8 +187,13 @@ fun NowPlayingSheet(
         label = "artScale"
     )
 
-    BackHandler(enabled = showMoreModal || subView != PlayerSubView.ART) {
-        if (showMoreModal) showMoreModal = false else subView = PlayerSubView.ART
+    BackHandler(enabled = showMoreModal || showTimerModal || showDevicesModal || subView != PlayerSubView.ART) {
+        when {
+            showMoreModal -> showMoreModal = false
+            showTimerModal -> showTimerModal = false
+            showDevicesModal -> showDevicesModal = false
+            else -> subView = PlayerSubView.ART
+        }
     }
 
     val displayPosMs = if (isDraggingSlider) dragPositionMs.toLong() else state.player.positionMs
@@ -227,7 +243,36 @@ fun NowPlayingSheet(
                 }
             )
     ) {
-        if (isAppleMusic) {
+        if (isTidal) {
+            TidalNowPlayingPlayer(
+                state = state,
+                track = track,
+                subView = subView,
+                activeLyricIndex = activeLyricIndex,
+                displayPosMs = displayPosMs,
+                durMs = durMs,
+                accent = accent,
+                formatMs = formatMs,
+                onSetSubView = { subView = it },
+                onOpenMoreModal = { showMoreModal = true },
+                onOpenDevicesModal = {
+                    onRefreshDevices()
+                    showDevicesModal = true
+                },
+                onTogglePlay = onTogglePlay,
+                onSeekDrag = { isDraggingSlider = true; dragPositionMs = it },
+                onSeekFinish = { onSeek(dragPositionMs.toLong()); isDraggingSlider = false },
+                onSeek = onSeek,
+                onPrev = onPrev,
+                onNext = onNext,
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeat = onCycleRepeat,
+                onToggleLike = onToggleLike,
+                onPlayTrack = onPlayTrack,
+                onRemoveFromQueue = onRemoveFromQueue,
+                onUndoRemoveQueue = onUndoRemoveQueue
+            )
+        } else if (isAppleMusic) {
             AppleMusic2026Player(
                 state = state,
                 track = track,
@@ -251,7 +296,10 @@ fun NowPlayingSheet(
                 onPrev = onPrev,
                 onNext = onNext,
                 onToggleLike = onToggleLike,
-                onCycleEq = onCycleEq,
+                onCycleEq = {
+                    onRefreshDevices()
+                    showDevicesModal = true
+                },
                 onPlayTrack = onPlayTrack,
                 onRemoveFromQueue = onRemoveFromQueue,
                 onUndoRemoveQueue = onUndoRemoveQueue
@@ -276,13 +324,38 @@ fun NowPlayingSheet(
                 onPrev = onPrev,
                 onNext = onNext,
                 onToggleShuffle = onToggleShuffle,
-                onCycleSleepTimer = onCycleSleepTimer,
+                onCycleSleepTimer = { showTimerModal = true },
                 onToggleLike = onToggleLike,
-                onCycleEq = onCycleEq,
+                onCycleEq = {
+                    onRefreshDevices()
+                    showDevicesModal = true
+                },
                 onShare = shareTrack,
                 onPlayTrack = onPlayTrack,
                 onRemoveFromQueue = onRemoveFromQueue,
                 onUndoRemoveQueue = onUndoRemoveQueue
+            )
+        }
+
+        // Sleep Timer Modal Bottom Sheet
+        if (showTimerModal) {
+            SleepTimerModal(
+                currentMinutes = state.player.sleepTimerMinutes,
+                sleepEndOfTrack = state.player.sleepEndOfTrack,
+                onSelectMinutes = onSetSleepTimerMinutes,
+                onSelectEndOfTrack = onSetSleepEndOfTrack,
+                onDismiss = { showTimerModal = false }
+            )
+        }
+
+        // Spotify Connect Devices Modal Bottom Sheet
+        if (showDevicesModal) {
+            ConnectDevicesModal(
+                devices = state.connectDevices,
+                isLoading = state.isLoadingDevices,
+                onRefresh = onRefreshDevices,
+                onSelectDevice = onSelectDevice,
+                onDismiss = { showDevicesModal = false }
             )
         }
 
@@ -311,7 +384,10 @@ fun NowPlayingSheet(
                     onCycleRepeat = onCycleRepeat,
                     onToggleShuffle = onToggleShuffle,
                     onCycleEq = onCycleEq,
-                    onCycleSleepTimer = onCycleSleepTimer,
+                    onCycleSleepTimer = {
+                        showMoreModal = false
+                        showTimerModal = true
+                    },
                     onSetPitch = onSetPitch,
                     onSetSpeed = onSetSpeed,
                     onSetEffect = onSetEffect,
@@ -895,6 +971,243 @@ private fun AppleMusic2026Player(
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue", tint = if (subView == PlayerSubView.QUEUE) Color.White else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun TidalNowPlayingPlayer(
+    state: MystifyUiState,
+    track: Track,
+    subView: PlayerSubView,
+    activeLyricIndex: Int,
+    displayPosMs: Long,
+    durMs: Long,
+    accent: Color,
+    formatMs: (Long) -> String,
+    onSetSubView: (PlayerSubView) -> Unit,
+    onOpenMoreModal: () -> Unit,
+    onOpenDevicesModal: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeekDrag: (Float) -> Unit,
+    onSeekFinish: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleLike: () -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onRemoveFromQueue: (Int) -> Unit,
+    onUndoRemoveQueue: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(horizontal = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Top-left overlapping artist avatars (exact TIDAL img 6)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.width(62.dp).height(38.dp)) {
+                ProfileAvatar(
+                    avatarUrl = null,
+                    name = track.artistNames.take(2),
+                    size = 36.dp,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                ProfileAvatar(
+                    avatarUrl = state.auth.avatarUrl ?: track.artUrl,
+                    name = track.artistNames,
+                    size = 36.dp,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+            Spacer(Modifier.weight(1f))
+        }
+
+        // Main Artwork / Lyrics / Queue
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            when (subView) {
+                PlayerSubView.ART -> {
+                    ArtworkBox(
+                        colorStart = track.artColorStart,
+                        colorEnd = track.artColorEnd,
+                        size = 380.dp,
+                        cornerRadius = 6.dp,
+                        grayedOut = !state.canPlay(track),
+                        artUrl = track.artUrl,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).shadow(20.dp, RoundedCornerShape(6.dp))
+                    )
+                }
+                PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, Color.Black.copy(alpha = 0.25f), true, onSeek)
+                PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Album name above bold Title + [E] + Artist + Heart outline right (exact TIDAL img 6)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                if (track.albumName.isNotBlank()) {
+                    Text(
+                        text = track.albumName,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = track.title,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (track.explicit) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(color = Color.White.copy(alpha = 0.85f), shape = RoundedCornerShape(3.dp)) {
+                            Text("E", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = track.artistNames,
+                    color = Color.White.copy(alpha = 0.76f),
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onToggleLike) {
+                Icon(
+                    imageVector = if (track.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = "Like",
+                    tint = Color.White,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // White scrubber bar + elapsed / GOLD QUALITY BADGE / total
+        Slider(
+            value = displayPosMs.toFloat().coerceIn(0f, durMs.toFloat()),
+            onValueChange = onSeekDrag,
+            onValueChangeFinished = onSeekFinish,
+            valueRange = 0f..durMs.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+            ),
+            modifier = Modifier.fillMaxWidth().height(20.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(formatMs(displayPosMs), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+            Surface(
+                color = Color(0x40D4A017),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(0.5.dp, Color(0x88FFD166))
+            ) {
+                Text(
+                    text = state.player.formatLabel.ifBlank { "24-BIT 44.1KHZ FLAC" }.uppercase(),
+                    color = Color(0xFFFFD166),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.5.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            Text(formatMs(durMs), color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // 5-icon TIDAL transport row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggleShuffle) {
+                Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = if (state.player.shuffle) Color(0xFF39E5E5) else Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+            }
+            IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.SkipPrevious, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            IconButton(onClick = onTogglePlay, modifier = Modifier.size(64.dp)) {
+                Icon(if (state.player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(48.dp))
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            IconButton(onClick = onCycleRepeat) {
+                Icon(
+                    if (state.player.repeatMode == PlayerRepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    contentDescription = "Repeat",
+                    tint = if (state.player.repeatMode != PlayerRepeatMode.OFF) Color(0xFF39E5E5) else Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // Bottom row of 5 frosted circular buttons: Queue, Lyrics, Speed/Pitch | Devices, More
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TidalCircleBtn(Icons.AutoMirrored.Filled.QueueMusic, subView == PlayerSubView.QUEUE) {
+                    onSetSubView(if (subView == PlayerSubView.QUEUE) PlayerSubView.ART else PlayerSubView.QUEUE)
+                }
+                TidalCircleBtn(Icons.Filled.FormatQuote, subView == PlayerSubView.LYRICS) {
+                    onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS)
+                }
+                TidalCircleBtn(Icons.Filled.Speed, state.player.eq.pitchSemitones != 0f || state.player.eq.speed != 1f) {
+                    onOpenMoreModal()
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TidalCircleBtn(Icons.Filled.DevicesOther, false) { onOpenDevicesModal() }
+                TidalCircleBtn(Icons.Filled.MoreHoriz, false) { onOpenMoreModal() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TidalCircleBtn(icon: ImageVector, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(if (active) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.14f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

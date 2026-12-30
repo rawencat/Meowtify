@@ -68,8 +68,10 @@ import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.PageCache
 import com.mystify.mobile.data.UiStyle
 import com.mystify.mobile.ui.components.ProfileAvatar
+import com.mystify.mobile.ui.components.UiStyleAppIcon
 import com.mystify.mobile.ui.theme.LocalAccentColor
 import com.mystify.mobile.ui.theme.LocalUiStyle
+import com.mystify.mobile.ui.theme.LocalUiTokens
 import com.mystify.mobile.ui.theme.MystifyColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -218,25 +220,28 @@ fun SettingsScreen(
             SettingsCard {
                 Text("Player & UI Style", color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
+                // Brand App Icon selector for Spotify, Apple Music 2026 & TIDAL
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     UiStyle.entries.forEach { style ->
                         val selected = state.uiStyle == style
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelectUiStyle(style) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
                             border = BorderStroke(
                                 width = if (selected) 1.5.dp else 1.dp,
                                 color = if (selected) accent else Color.White.copy(alpha = 0.08f)
                             )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                UiStyleAppIcon(style = style, size = 40.dp)
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = style.label,
@@ -247,7 +252,7 @@ fun SettingsScreen(
                                     Text(
                                         text = style.subtitle,
                                         color = MystifyColors.TextSecondary,
-                                        fontSize = 12.sp
+                                        fontSize = 11.5.sp
                                     )
                                 }
                                 if (selected) {

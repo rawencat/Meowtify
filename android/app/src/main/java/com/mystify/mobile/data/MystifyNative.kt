@@ -68,6 +68,9 @@ object MystifyNative {
     private external fun nativeSetVolume(volume: Float)
     private external fun nativeSetEqualizer(enabled: Boolean, gainsJson: String)
     private external fun nativeConfigureDsp(enabled: Boolean, gainsJson: String, pitchSemitones: Float, effectIndex: Int)
+    private external fun nativeListDevices(): String
+    private external fun nativeTransferPlayback(deviceId: String): String
+    private external fun nativeReportPresence(trackUri: String, contextUri: String, positionMs: Long, isPlaying: Boolean): Boolean
     private external fun nativePlayerSnapshot(): String
 
     fun initAndroidContext(context: Context) {
@@ -221,6 +224,18 @@ object MystifyNative {
     fun configureDsp(enabled: Boolean, gainsJson: String, pitchSemitones: Float, effectIndex: Int) {
         if (isLoaded) runCatching { nativeConfigureDsp(enabled, gainsJson, pitchSemitones, effectIndex) }
     }
+
+    fun listDevices(): String =
+        if (isLoaded) runCatching { nativeListDevices() }.getOrDefault("{\"devices\":[]}")
+        else "{\"devices\":[]}"
+
+    fun transferPlayback(deviceId: String): String =
+        if (isLoaded) runCatching { nativeTransferPlayback(deviceId) }.getOrDefault("{\"error\":\"offline\"}")
+        else "{\"error\":\"offline\"}"
+
+    fun reportPresence(trackUri: String, contextUri: String, positionMs: Long, isPlaying: Boolean): Boolean =
+        if (isLoaded) runCatching { nativeReportPresence(trackUri, contextUri, positionMs, isPlaying) }.getOrDefault(false)
+        else false
 
     fun playerSnapshot(): String =
         if (isLoaded) runCatching { nativePlayerSnapshot() }.getOrDefault("{\"active\":false}")

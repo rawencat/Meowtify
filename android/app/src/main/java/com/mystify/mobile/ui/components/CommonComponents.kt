@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
@@ -92,6 +93,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.mystify.mobile.ui.theme.LocalAccentColor
 import com.mystify.mobile.ui.theme.LocalUiStyle
+import com.mystify.mobile.ui.theme.LocalUiTokens
 import com.mystify.mobile.ui.theme.MystifyColors
 
 @Composable
@@ -528,14 +530,17 @@ fun MiniPlayerBar(
     onTogglePlay: () -> Unit,
     onToggleLike: () -> Unit,
     onDismiss: () -> Unit = {},
+    onNext: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAccentColor.current
-    val isGlass = LocalUiStyle.current == UiStyle.APPLE_MUSIC
-    val tintBg = if (isGlass) {
-        Color(0xCC242428)
-    } else {
-        Color(track.artColorEnd).copy(alpha = 0.95f)
+    val tokens = LocalUiTokens.current
+    val isGlass = tokens.style == UiStyle.APPLE_MUSIC
+    val isTidal = tokens.style == UiStyle.TIDAL
+    val tintBg = when {
+        isTidal -> Color(0xFF0A0A0C)
+        isGlass -> Color(0xCC242428)
+        else -> Color(track.artColorEnd).copy(alpha = 0.95f)
     }
     val unavailable = isOffline && !track.downloaded && !track.isLocal
     var offsetX by remember { mutableFloatStateOf(0f) }
@@ -549,20 +554,16 @@ fun MiniPlayerBar(
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
-                        if (abs(offsetX) > 220f) {
-                            onDismiss()
-                        }
+                        if (abs(offsetX) > 220f) onDismiss()
                         offsetX = 0f
                     },
                     onDragCancel = { offsetX = 0f }
-                ) { _, dragAmount ->
-                    offsetX += dragAmount
-                }
+                ) { _, dragAmount -> offsetX += dragAmount }
             }
-            .padding(horizontal = if (isGlass) 22.dp else 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(if (isGlass) 26.dp else 10.dp))
+            .padding(horizontal = if (isGlass) 22.dp else if (isTidal) 0.dp else 8.dp, vertical = if (isTidal) 0.dp else 4.dp)
+            .clip(RoundedCornerShape(tokens.miniPlayerRadius))
             .clickable { onOpenNowPlaying() },
-        shape = RoundedCornerShape(if (isGlass) 26.dp else 10.dp),
+        shape = RoundedCornerShape(tokens.miniPlayerRadius),
         border = if (isGlass) BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)) else null,
         color = if (unavailable) MystifyColors.SurfaceElevated else tintBg,
         tonalElevation = if (isGlass) 10.dp else 4.dp
@@ -600,21 +601,49 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = if (track.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "Like",
-                        tint = if (track.liked) accent else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = if (unavailable) MystifyColors.OfflineGrayText else Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
+                if (isTidal) {
+                    // 1:1 TIDAL Mini Player: solid white circular Play + Next
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable { onTogglePlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.Black,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = "Next",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = if (track.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = "Like",
+                            tint = if (track.liked) accent else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = if (unavailable) MystifyColors.OfflineGrayText else Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
             LinearProgressIndicator(
@@ -637,7 +666,49 @@ fun BottomNavBar(
     onSelect: (AppTab) -> Unit
 ) {
     val accent = LocalAccentColor.current
-    val isApple = LocalUiStyle.current == UiStyle.APPLE_MUSIC
+    val tokens = LocalUiTokens.current
+    val isApple = tokens.isFloatingNav
+
+    if (tokens.isTidalNav) {
+        // 1:1 TIDAL pure black 4-icon bottom nav bar with dark rounded active pill (imgs 1-5)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Black)
+                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                val icon = when (tab) {
+                    AppTab.HOME -> Icons.Outlined.Home
+                    AppTab.DOWNLOADS -> Icons.Outlined.Download
+                    AppTab.SEARCH -> Icons.Outlined.Search
+                    AppTab.LIBRARY -> Icons.Outlined.LibraryMusic
+                }
+                Box(
+                    modifier = Modifier
+                        .width(68.dp)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selected) tokens.navActivePill else Color.Transparent)
+                        .clickable { onSelect(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) Color.White else tokens.navInactiveFg,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
 
     if (isApple) {
         // Apple Music iOS 26 floating Liquid Glass tab pill (Image 5)
