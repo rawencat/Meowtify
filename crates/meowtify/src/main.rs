@@ -143,7 +143,6 @@ struct Meowtify {
     monitors: Vec<(String, String)>,
     mini: mini::MiniWindow,
     idle_trimmed: bool,
-    applied_icon_skin: Option<Skin>,
 }
 /// The smallest window the layout is made for, in points.
 const MIN_SIZE: (f32, f32) = (760., 540.);
@@ -901,22 +900,6 @@ impl App for Meowtify {
                 ctx.request_repaint();
             }
         }
-        let active_skin = self.skin().unwrap_or(Skin::Spotify);
-        let target_icon = self
-            .desk
-            .as_ref()
-            .map(|d| d.extra.app_icon)
-            .unwrap_or(AppIcon::Spotify)
-            .resolve(active_skin);
-        if self.applied_icon_skin != Some(target_icon) {
-            if let Some(w) = self.window.as_deref() {
-                let ic = chrome::app_icon_for(target_icon);
-                if let Ok(win_ic) = rust_glass::winit::window::Icon::from_rgba(ic.rgba, ic.width, ic.height) {
-                    w.set_window_icon(Some(win_ic));
-                }
-                self.applied_icon_skin = Some(target_icon);
-            }
-        }
         let mut drew_mini = false;
         if self.skin().is_none() {
             if let Some(d) = self.desk.as_mut() {
@@ -1200,7 +1183,6 @@ fn run_app() -> Result<(), String> {
         monitors: Vec::new(),
         mini: mini::MiniWindow::default(),
         idle_trimmed: false,
-        applied_icon_skin: None,
     };
     let result = run(
         Options {

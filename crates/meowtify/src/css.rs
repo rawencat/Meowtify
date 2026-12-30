@@ -246,14 +246,14 @@ impl CustomTheme {
         let gray = |hex| Some(Color::hex(hex));
         let coral = Some(Color::hex(0xfa2d48));
         Self {
-            bg_top: gray(0x0e0e10),
-            bg_bottom: gray(0x000000),
+            bg_top: gray(0x1f1f1f),
+            bg_bottom: gray(0x1f1f1f),
             bg_glow: Some(Color::TRANSPARENT),
             accent: coral,
             text: gray(0xf5f5f7),
-            muted: gray(0xa1a1a6),
+            muted: gray(0x98989d),
             faint: gray(0x76767c),
-            ink: gray(0x0e0e10),
+            ink: gray(0x1f1f1f),
             button_bg: Some(Color::white(0.10)),
             button_hover_bg: Some(Color::white(0.16)),
             button_border: Some(Color::white(0.08)),

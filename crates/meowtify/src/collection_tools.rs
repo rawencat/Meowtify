@@ -307,6 +307,9 @@ impl Desk {
     }
 
     pub fn playlist_summary(&mut self, ui: &mut Ui, l: &PlaylistPage) {
+        if css::apple_music() {
+            return;
+        }
         let undo = self.can_restore_song(&l.uri);
         if l.tracks.is_empty() && !undo {
             return;

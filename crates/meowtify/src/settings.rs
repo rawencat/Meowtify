@@ -655,58 +655,8 @@ impl Desk {
                         this.save();
                         ui.ctx.request_repaint();
                     }
-                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for pure dark surfaces."));
+                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for pure matte dark gray surfaces."));
                 }
-            },
-        );
-
-        self.settings_card(
-            ui,
-            "appearance-icon",
-            tr("App Icon"),
-            tr("Window and taskbar icon — separate from the active theme"),
-            |this, ui| {
-                let full = ui.available_width();
-                let gap = 10.;
-                let cols = if full >= 520. { 5 } else { 3 };
-                let btn_w = (full - gap * (cols - 1) as f32) / cols as f32;
-                let rows = (AppIcon::ALL.len() + cols - 1) / cols;
-                let row_h = 46.;
-                let mut picked = None;
-                for r_idx in 0..rows {
-                    let line = row(ui, row_h);
-                    for c_idx in 0..cols {
-                        let idx = r_idx * cols + c_idx;
-                        let Some(&(choice, label)) = AppIcon::ALL.get(idx) else { break };
-                        let b = sub(line, c_idx as f32 * (btn_w + gap), 0., btn_w, row_h);
-                        let active = this.extra.app_icon == choice;
-                        let (res, hv) = hit(ui, ("app-icon-choice", idx), b, tr(label));
-                        ui.painter().fill(b, 10., if active { accent_color().fade(0.18) } else { tone(0.05 + 0.04 * hv) });
-                        ui.painter().stroke(b, 10., if active { 1.5 } else { 1. }, if active { accent_color() } else { tone(0.12) });
-                        let mark_skin = choice.resolve(this.extra.skin.unwrap_or(Skin::Spotify));
-                        ui_variants::brand_mark(ui, sub(b, 10., 12., 22., 22.), mark_skin);
-                        text(
-                            ui,
-                            sub(b, 38., 0., (b.width() - 46.).max(20.), row_h),
-                            tr(label),
-                            12.5,
-                            if active { Weight::Bold } else { Weight::Medium },
-                            if active { WHITE } else { muted_color().lerp(WHITE, 0.55) },
-                        );
-                        if res.clicked() {
-                            picked = Some(choice);
-                        }
-                    }
-                    if r_idx + 1 < rows {
-                        ui.space(4.);
-                    }
-                }
-                if let Some(next) = picked {
-                    this.extra.app_icon = next;
-                    this.save();
-                    ui.ctx.request_repaint();
-                }
-                setting_hint(ui, tr("Switch freely without changing your UI layout. Choosing \"Match theme\" follows the active layout."));
             },
         );
 

@@ -66,33 +66,33 @@ fn preview(ui: &mut Ui, a: Rect, skin: Skin) {
             }
         }
         Skin::AppleMusic => {
-            // Apple Music desktop preview: obsidian or artwork-tinted backdrop, coral sidebar icons & floating bottom capsule
-            p.gradient(a, 6., Color::hex(0x121215), Color::hex(0x040406), vec2(0.2, 1.));
-            p.fill(at(0., 0., 22., 59.), 0., Color::hex(0x111114));
+            // Apple Music desktop preview: matte #1f1f1f canvas, #252528 sidebar, white music logo, tall cards & bottom capsule
+            p.fill(a, 6., Color::hex(0x1f1f1f));
+            p.fill(at(0., 0., 22., 59.), 0., Color::hex(0x252528));
             p.fill(at(22., 0., 0.5, 59.), 0., Color::white(0.09));
-            p.fill(at(3.5, 4., 4.6, 4.6), 1.3, Color::hex(0xfa2d48));
-            p.fill(at(9.5, 5.2, 9., 2.), 1., Color::WHITE);
-            p.fill(at(3., 11.5, 16., 4.2), 1.4, Color::white(0.08));
-            p.fill(at(2.5, 18.5, 17., 4.8), 1.6, Color::white(0.12));
-            p.fill(at(4.5, 20.1, 2.2, 2.2), 0.6, Color::hex(0xfa2d48));
-            p.fill(at(8., 20.4, 9., 1.4), 1., Color::WHITE);
+            p.fill(at(3.8, 4.3, 3.2, 3.6), 0.8, Color::WHITE);
+            p.fill(at(8.2, 5.2, 9.5, 1.9), 1., Color::WHITE);
+            p.fill(at(3., 11.2, 16., 4.0), 1.3, Color::white(0.08));
+            p.fill(at(2.5, 17.8, 17., 4.6), 1.4, Color::white(0.12));
+            p.fill(at(4.5, 19.3, 2.0, 2.0), 0.6, Color::hex(0xfa2d48));
+            p.fill(at(8., 19.6, 9., 1.4), 1., Color::WHITE);
+            for n in 0..5 {
+                p.fill(at(4.5, 25. + n as f32 * 5.2, 1.8, 1.8), 0.5, Color::hex(0xfa2d48));
+                p.fill(at(8., 25.3 + n as f32 * 5.2, 10.5, 1.2), 1., line);
+            }
+            // Bold "Home" header + tall portrait Top Picks cards
+            p.fill(at(26., 6., 15., 3.8), 1., Color::WHITE);
             for n in 0..4 {
-                p.fill(at(4.5, 26. + n as f32 * 5.6, 2.2, 2.2), 0.6, Color::hex(0xfa2d48));
-                p.fill(at(8., 26.4 + n as f32 * 5.6, 10., 1.3), 1., line);
+                let x = 26. + n as f32 * 17.5;
+                p.fill(at(x, 12.5, 15.2, 22.), 2.2, Color::hex(0xd45b42 + n * 0x112a33));
             }
-            // Unclipped album header + soft white pill Play button
-            p.fill(at(27., 8., 18., 18.), 2.6, Color::hex(0xd0a8d8));
-            p.fill(at(48., 11., 18., 3.6), 1., Color::WHITE);
-            p.fill(at(48., 16.5, 12., 1.6), 1., line);
-            p.fill(at(48., 21.5, 13., 4.6), Corner::Capsule, Color::hex(0xf0f0f4));
-            // Clean hairline track rows
-            for n in 0..3 {
-                let y = 31. + n as f32 * 5.4;
-                p.fill(at(27., y, 66., 0.5), 0., Color::white(0.08));
-                p.fill(at(27., y + 2., 34., 1.4), 1., line);
+            // Clean square album shelf below
+            for n in 0..4 {
+                let x = 26. + n as f32 * 17.5;
+                p.fill(at(x, 38., 14.8, 14.8), 1.8, Color::hex(0x3a3a3f + n * 0x0b0b0d));
             }
-            // Floating bottom glass playback capsule
-            p.fill(at(34., 47., 52., 9.5), Corner::Capsule, Color::hex(0x232328));
+            // Floating bottom matte frosted playback capsule
+            p.fill(at(34., 47., 52., 9.5), Corner::Capsule, Color::hex(0x2b2b2f));
             p.stroke(at(34., 47., 52., 9.5), Corner::Capsule, 0.7, Color::white(0.18));
             p.fill(at(52., 49., 5.2, 5.2), 1., Color::hex(0xe4c7a4));
             p.fill(at(59., 50.2, 13., 1.5), 1., Color::WHITE);

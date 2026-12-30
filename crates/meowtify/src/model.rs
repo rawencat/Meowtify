@@ -456,34 +456,6 @@ impl Skin {
         (Self::Glass, "Liquid Glass"),
     ];
 }
-/// Window and taskbar app icon choice, decoupled from the active theme.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum AppIcon {
-    #[default]
-    Spotify,
-    AppleMusic,
-    Tidal,
-    Glass,
-    MatchTheme,
-}
-impl AppIcon {
-    pub const ALL: [(Self, &'static str); 5] = [
-        (Self::Spotify, "Spotify"),
-        (Self::AppleMusic, "Apple Music"),
-        (Self::Tidal, "TIDAL"),
-        (Self::Glass, "Liquid Glass"),
-        (Self::MatchTheme, "Match theme"),
-    ];
-    pub fn resolve(self, skin: Skin) -> Skin {
-        match self {
-            Self::Spotify => Skin::Spotify,
-            Self::AppleMusic => Skin::AppleMusic,
-            Self::Tidal => Skin::Tidal,
-            Self::Glass => Skin::Glass,
-            Self::MatchTheme => skin,
-        }
-    }
-}
 /// How the line that is being sung lights up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LyricMode {
@@ -1050,9 +1022,6 @@ pub struct Extras {
     pub open_settings: HashSet<String>,
     /// Version of the interface. `None` until the listener has chosen one.
     pub skin: Option<Skin>,
-    /// Independent window/taskbar app icon (does not auto-change with theme unless MatchTheme).
-    #[serde(default)]
-    pub app_icon: AppIcon,
     /// Id of a theme in [`themes::PRESETS`]. Empty for the colors of the version itself.
     pub theme: String,
     pub custom_colors: themes::Palette,

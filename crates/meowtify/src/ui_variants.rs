@@ -41,7 +41,7 @@ impl Desk {
                             );
                         }
                     } else {
-                        ctx.background().gradient(all, 0., Color::hex(0x0d0d0f), Color::hex(0x000000), vec2(0.25, 1.));
+                        ctx.background().fill(all, 0., Color::hex(0x1f1f1f));
                     }
                 }
                 self.apple_music_layout(ctx);

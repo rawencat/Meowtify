@@ -375,7 +375,7 @@ impl Desk {
         position
     }
     /// What a route shows before its page is there: the reason it failed, or its outline.
-    fn pending(&mut self, ui: &mut Ui, route: &Route) {
+    pub(crate) fn pending(&mut self, ui: &mut Ui, route: &Route) {
         if let Some(why) = self.errors.get(route).copied() {
             lower(ui);
             if state(ui, Icon::Wifi, tr("Couldn’t open this page"), why, Some((tr("Try again"), Icon::Repeat))) {
@@ -1382,17 +1382,44 @@ impl Desk {
         if !raw.is_empty() {
             let enabled = ui.enabled;
             ui.enabled &= len > 0;
-            let pill_mode = matches!(css::active_skin(), Skin::Tidal | Skin::AppleMusic);
-            if pill_mode {
+            let apple = css::apple_music();
+            if apple {
+                // Exact Apple Music playlist header order: circular Shuffle left + white Play pill + circular More/Heart right
+                if raw.len() > 1 && !uri.starts_with("spotify:show:") {
+                    let sr = mid(0., 40., 40.);
+                    let (shr, shh) = hit(ui, "shuffle-circle", sr, tr("Shuffle"));
+                    let sh_bg = Color::hex(if on && self.audio.shuffle { 0x454549 } else { 0x333336 }).lerp(Color::hex(0x4a4a4e), shh);
+                    ui.painter().fill(sr, Corner::Capsule, sh_bg);
+                    let sh_tint = if on && self.audio.shuffle { Color::hex(0xfa2d48) } else { Color::WHITE };
+                    ui.painter().icon(sr.center(), 16., Self::shuffle_style_icon(self.shuffle_mode()), sh_tint);
+                    if shr.clicked() {
+                        if on {
+                            self.toggle_shuffle_active()
+                        } else {
+                            self.start_collection(&label, &context, &tracks(), Some(ui.ctx.frame as usize % len));
+                        }
+                    }
+                    x = 50.;
+                }
+                let play_label = if on && self.audio.is_playing() { tr("Pause") } else { tr("Play") };
+                let play_w = (ui.ctx.measure(play_label, 14., Weight::Bold).x + 56.).clamp(112., 154.);
+                let play_rect = mid(x, play_w, 40.);
+                let (pr, ph) = hit(ui, "context-pill", play_rect, play_label);
+                let bg = Color::hex(0xf2f2f7).lerp(Color::WHITE, ph * 0.4);
+                ui.painter().fill(play_rect, Corner::Capsule, bg);
+                let ic = if on && self.audio.is_playing() { Icon::Pause } else { Icon::Play };
+                ui.painter().icon(vec2(play_rect.left() + 26., play_rect.center().y), 15., ic, Color::hex(0x111113));
+                text(ui, sub(play_rect, 40., 0., play_w - 48., 40.), play_label, 14., Weight::Bold, Color::hex(0x111113));
+                if pr.clicked() {
+                    if on { self.toggle() } else { self.start_collection(&label, &context, &tracks(), None) }
+                }
+                x += play_w + 12.;
+            } else if css::tidal() {
                 let play_label = if on && self.audio.is_playing() { tr("Pause") } else { tr("Play") };
                 let play_w = (ui.ctx.measure(play_label, 14., Weight::Bold).x + 56.).clamp(108., 150.);
                 let play_rect = mid(0., play_w, 42.);
                 let (pr, ph) = hit(ui, "context-pill", play_rect, play_label);
-                let bg = if css::tidal() {
-                    Color::WHITE.lerp(Color::hex(0xe2e2e6), ph * 0.35)
-                } else {
-                    Color::hex(0xf0f0f4).lerp(Color::WHITE, ph * 0.4)
-                };
+                let bg = Color::WHITE.lerp(Color::hex(0xe2e2e6), ph * 0.35);
                 ui.painter().fill(play_rect, Corner::Capsule, bg);
                 let ic = if on && self.audio.is_playing() { Icon::Pause } else { Icon::Play };
                 ui.painter().icon(vec2(play_rect.left() + 26., play_rect.center().y), 16., ic, Color::hex(0x0b0b0d));
@@ -1409,7 +1436,7 @@ impl Desk {
                     let sh_bg = Color::hex(if on && self.audio.shuffle { 0x2c2c32 } else { 0x1a1a1e }).lerp(Color::hex(0x2e2e34), shh);
                     ui.painter().fill(sr, Corner::Capsule, sh_bg);
                     ui.painter().stroke(sr, Corner::Capsule, 1., Color::white(if on && self.audio.shuffle { 0.35 } else { 0.12 }));
-                    let sh_tint = if on && self.audio.shuffle && css::apple_music() { accent_color() } else { Color::WHITE };
+                    let sh_tint = Color::WHITE;
                     ui.painter().icon(vec2(sr.left() + 24., sr.center().y), 15., Self::shuffle_style_icon(self.shuffle_mode()), sh_tint);
                     text(ui, sub(sr, 38., 0., shuf_w - 44., 42.), shuf_label, 14., Weight::Semibold, sh_tint);
                     if shr.clicked() {
@@ -1748,6 +1775,9 @@ impl Desk {
     // ----- home, recents, people -----
 
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
+        if css::apple_music() {
+            return self.apple_music_home(ui, route, p);
+        }
         let h = match p {
             Some(Page::Home(h)) => Some(h),
             _ => None,
@@ -2484,7 +2514,7 @@ impl Desk {
         near
     }
     /// Opens all cards of a shelf on their own page.
-    fn open_cards_page(&mut self, ctx: &mut Context, title: &str, subtitle: Option<&str>, cards: &[Card]) {
+    pub(crate) fn open_cards_page(&mut self, ctx: &mut Context, title: &str, subtitle: Option<&str>, cards: &[Card]) {
         self.v.card_seq = self.v.card_seq.wrapping_add(1);
         let route = Route::Cards(format!("cards-{}", self.v.card_seq));
         self.pages.insert(
@@ -3015,7 +3045,7 @@ impl Desk {
 
     // ----- opening and playing -----
 
-    fn choose(&mut self, ctx: &mut Context, c: &Card, autoplay: bool) {
+    pub(crate) fn choose(&mut self, ctx: &mut Context, c: &Card, autoplay: bool) {
         if meowtify_core::dj::is_uri(&c.uri) {
             if autoplay {
                 self.play_route(ctx, Route::item(meowtify_core::dj::URI));
