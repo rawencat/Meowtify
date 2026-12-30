@@ -386,7 +386,7 @@ impl Desk {
         } else { format_ms(duration) };
         center(ui, time, &label, 12., Weight::Medium, MUTED.lerp(text_color(), h))
     }
-    fn remote_volume_locked(&self) -> bool {
+    pub(crate) fn remote_volume_locked(&self) -> bool {
         self.remote_target().is_some_and(|id| {
             self.v
                 .connect

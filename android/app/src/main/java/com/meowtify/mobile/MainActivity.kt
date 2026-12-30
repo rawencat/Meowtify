@@ -255,6 +255,7 @@ private fun MeowtifyMobileApp(repository: OfflineRepository) {
                 onUpdateConfig = { repository.updateDownloadConfig(it) },
                 onSelectAccent = { repository.setAccentPreset(it) },
                 onSelectUiStyle = { repository.setUiStyle(it) },
+                onSelectAppIcon = { repository.setAppIcon(it) },
                 onSetEqPreset = { repository.setEqPreset(it) },
                 onSetEqEnabled = { repository.setEqEnabled(it) },
                 onSetEqBand = { idx, gain -> repository.setEqBand(idx, gain) },

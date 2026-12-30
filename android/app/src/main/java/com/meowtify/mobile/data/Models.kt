@@ -49,6 +49,13 @@ enum class UiStyle(val label: String, val subtitle: String) {
     TIDAL("TIDAL", "Pure pitch-black Hi-Fi UI, white Play CTAs & cyan/gold badges")
 }
 
+enum class AppIconChoice(val label: String, val subtitle: String) {
+    SPOTIFY("Spotify", "Classic dark green icon"),
+    APPLE_MUSIC("Apple Music", "Coral-red beamed notes icon"),
+    TIDAL("TIDAL", "Pure black diamond mark"),
+    GLASS("Liquid Glass", "Frosted violet prism icon")
+}
+
 data class ConnectDevice(
     val id: String,
     val name: String,

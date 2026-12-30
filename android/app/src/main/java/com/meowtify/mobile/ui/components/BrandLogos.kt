@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.meowtify.mobile.data.AppIconChoice
 import com.meowtify.mobile.data.UiStyle
 
 /**
@@ -106,6 +107,45 @@ fun UiStyleAppIcon(style: UiStyle, size: Dp = 42.dp) {
                     drawDiamond(Offset(cx, cy))
                     drawDiamond(Offset(cx + d * 2f, cy))
                     drawDiamond(Offset(cx, cy + d * 2f))
+                }
+            }
+        }
+    }
+}
+
+/** Brand icon graphics for the decoupled App Icon selector in Settings. */
+@Composable
+fun AppIconGraphic(choice: AppIconChoice, size: Dp = 42.dp) {
+    when (choice) {
+        AppIconChoice.SPOTIFY -> UiStyleAppIcon(UiStyle.SPOTIFY, size)
+        AppIconChoice.APPLE_MUSIC -> UiStyleAppIcon(UiStyle.APPLE_MUSIC, size)
+        AppIconChoice.TIDAL -> UiStyleAppIcon(UiStyle.TIDAL, size)
+        AppIconChoice.GLASS -> {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF7B5CFF), Color(0xFF28204F))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(size * 0.56f)) {
+                    val cx = this.size.width / 2f
+                    val cy = this.size.height / 2f
+                    val r = this.size.width * 0.42f
+                    val star = Path().apply {
+                        moveTo(cx, cy - r)
+                        quadraticTo(cx, cy, cx + r, cy)
+                        quadraticTo(cx, cy, cx, cy + r)
+                        quadraticTo(cx, cy, cx - r, cy)
+                        quadraticTo(cx, cy, cx, cy - r)
+                        close()
+                    }
+                    drawPath(star, Color.White)
                 }
             }
         }

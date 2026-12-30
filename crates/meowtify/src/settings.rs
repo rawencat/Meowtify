@@ -635,9 +635,9 @@ impl Desk {
     fn appearance_settings(&mut self, ui: &mut Ui) {
         self.settings_card(
             ui,
-            "appearance",
-            tr("Appearance"),
-            tr("Layout, theme, colors, and zoom"),
+            "appearance-layout",
+            tr("Theme & Layout"),
+            tr("Pick your visual layout — your taskbar icon stays independent"),
             |this, ui| {
                 use skin::Choice;
                 let a = row(ui, skin::cards_height(ui.available_width(), Choice::ALL.len()));
@@ -648,13 +648,82 @@ impl Desk {
                     Some(Choice::Themes) => this.v.gallery = true,
                     None => (),
                 }
+                if css::apple_music() {
+                    ui.space(6.);
+                    if this.setting_switch(ui, tr("Tint Apple Music from artwork"), this.extra.apple_artwork_tint) {
+                        this.extra.apple_artwork_tint ^= true;
+                        this.save();
+                        ui.ctx.request_repaint();
+                    }
+                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for pure dark surfaces."));
+                }
+            },
+        );
+
+        self.settings_card(
+            ui,
+            "appearance-icon",
+            tr("App Icon"),
+            tr("Window and taskbar icon — separate from the active theme"),
+            |this, ui| {
+                let full = ui.available_width();
+                let gap = 10.;
+                let cols = if full >= 520. { 5 } else { 3 };
+                let btn_w = (full - gap * (cols - 1) as f32) / cols as f32;
+                let rows = (AppIcon::ALL.len() + cols - 1) / cols;
+                let row_h = 46.;
+                let mut picked = None;
+                for r_idx in 0..rows {
+                    let line = row(ui, row_h);
+                    for c_idx in 0..cols {
+                        let idx = r_idx * cols + c_idx;
+                        let Some(&(choice, label)) = AppIcon::ALL.get(idx) else { break };
+                        let b = sub(line, c_idx as f32 * (btn_w + gap), 0., btn_w, row_h);
+                        let active = this.extra.app_icon == choice;
+                        let (res, hv) = hit(ui, ("app-icon-choice", idx), b, tr(label));
+                        ui.painter().fill(b, 10., if active { accent_color().fade(0.18) } else { tone(0.05 + 0.04 * hv) });
+                        ui.painter().stroke(b, 10., if active { 1.5 } else { 1. }, if active { accent_color() } else { tone(0.12) });
+                        let mark_skin = choice.resolve(this.extra.skin.unwrap_or(Skin::Spotify));
+                        ui_variants::brand_mark(ui, sub(b, 10., 12., 22., 22.), mark_skin);
+                        text(
+                            ui,
+                            sub(b, 38., 0., (b.width() - 46.).max(20.), row_h),
+                            tr(label),
+                            12.5,
+                            if active { Weight::Bold } else { Weight::Medium },
+                            if active { WHITE } else { muted_color().lerp(WHITE, 0.55) },
+                        );
+                        if res.clicked() {
+                            picked = Some(choice);
+                        }
+                    }
+                    if r_idx + 1 < rows {
+                        ui.space(4.);
+                    }
+                }
+                if let Some(next) = picked {
+                    this.extra.app_icon = next;
+                    this.save();
+                    ui.ctx.request_repaint();
+                }
+                setting_hint(ui, tr("Switch freely without changing your UI layout. Choosing \"Match theme\" follows the active layout."));
+            },
+        );
+
+        self.settings_card(
+            ui,
+            "appearance-style",
+            tr("Colors & Wallpaper"),
+            tr("Accent palette, custom background, and interface scale"),
+            |this, ui| {
                 let searching = !this.v.settings_find.query.is_empty();
+                let whole = this.whole_theme() || this.v.gallery;
                 let head = |this: &mut Self, ui: &mut Ui, label: &str| {
-                    ui.space(4.);
-                    let a = row(ui, 34.);
+                    ui.space(2.);
+                    let a = row(ui, 32.);
                     this.v.settings_find.mark(ui, a, label);
                     text(ui, a, label, 15., Weight::Semibold, WHITE);
-                    right(ui, a, &this.theme_name(), 14., Weight::Medium, MUTED);
+                    right(ui, a, &this.theme_name(), 13.5, Weight::Medium, MUTED);
                 };
                 let gallery = whole || searching;
                 if gallery {
@@ -668,16 +737,17 @@ impl Desk {
                 this.background_settings(ui);
                 ui.space(4.);
                 this.zoom_level(ui);
-                if css::apple_music() {
-                    if this.setting_switch(ui, tr("Tint Apple Music from artwork"), this.extra.apple_artwork_tint) {
-                        this.extra.apple_artwork_tint ^= true;
-                        this.save();
-                        ui.ctx.request_repaint();
-                    }
-                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for pure black surfaces."));
-                }
+            },
+        );
+
+        self.settings_card(
+            ui,
+            "appearance-chrome",
+            tr("Workspace & Chrome"),
+            tr("Sidebar behavior, player bar span, canvas, and custom CSS"),
+            |this, ui| {
                 // The bar of the other version always reaches over the whole window.
-                if !css::spotify() && this.setting_switch(ui, tr("Player bar across the whole window"), this.extra.wide_bar) {
+                if !css::spotify() && !css::apple_music() && this.setting_switch(ui, tr("Player bar across the whole window"), this.extra.wide_bar) {
                     this.extra.wide_bar ^= true;
                     this.save()
                 }

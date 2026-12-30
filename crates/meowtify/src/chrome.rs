@@ -538,7 +538,7 @@ pub fn controls(ctx: &mut Context, w: &Window) {
     }
 }
 
-/// Window and taskbar icon for the active skin.
+/// Window and taskbar icon for the active icon choice.
 pub fn app_icon_for(skin: crate::model::Skin) -> rust_glass::WindowIcon {
     let bytes: &[u8] = match skin {
         crate::model::Skin::Spotify => include_bytes!("../../../assets/icon-spotify-64.png"),

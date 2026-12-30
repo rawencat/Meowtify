@@ -66,34 +66,37 @@ fn preview(ui: &mut Ui, a: Rect, skin: Skin) {
             }
         }
         Skin::AppleMusic => {
-            // Apple Music desktop preview: pure black or artwork-tinted backdrop, frosted sidebar, top capsule & pill Play button
+            // Apple Music desktop preview: obsidian or artwork-tinted backdrop, coral sidebar icons & floating bottom capsule
             p.gradient(a, 6., Color::hex(0x121215), Color::hex(0x040406), vec2(0.2, 1.));
-            p.fill(at(0., 0., 22., 59.), 0., Color::hex(0x0c0c0f));
+            p.fill(at(0., 0., 22., 59.), 0., Color::hex(0x111114));
             p.fill(at(22., 0., 0.5, 59.), 0., Color::white(0.09));
-            p.fill(at(3.5, 4., 5., 5.), 1.5, Color::hex(0xfa2d48));
-            p.fill(at(10., 5.5, 9., 2.), 1., Color::WHITE);
+            p.fill(at(3.5, 4., 4.6, 4.6), 1.3, Color::hex(0xfa2d48));
+            p.fill(at(9.5, 5.2, 9., 2.), 1., Color::WHITE);
             p.fill(at(3., 11.5, 16., 4.2), 1.4, Color::white(0.08));
-            p.fill(at(2.5, 18.5, 17., 4.8), 1.6, Color::white(0.11));
-            p.fill(at(4.5, 20.2, 10., 1.4), 1., Color::WHITE);
-            for n in 0..5 {
-                p.fill(at(4.5, 26. + n as f32 * 5.8, 12., 1.3), 1., line);
-            }
-            // Top centered Apple Music glass playback capsule
-            p.fill(at(42., 2.5, 34., 6.6), 2.2, Color::white(0.10));
-            p.fill(at(43.5, 3.6, 4.4, 4.4), 1., Color::hex(0xe4c7a4));
-            p.fill(at(50., 4.9, 14., 1.6), 1., Color::WHITE);
-            p.fill(at(48., 8.3, 12., 0.8), 0., Color::WHITE);
-            // Album header + soft white pill Play button
-            p.fill(at(27., 14., 18., 18.), 2.6, Color::hex(0xd0a8d8));
-            p.fill(at(48., 16., 18., 3.6), 1., Color::WHITE);
-            p.fill(at(48., 21.5, 12., 1.6), 1., line);
-            p.fill(at(48., 27., 13., 4.8), Corner::Capsule, Color::hex(0xf0f0f4));
-            // Clean hairline track rows
+            p.fill(at(2.5, 18.5, 17., 4.8), 1.6, Color::white(0.12));
+            p.fill(at(4.5, 20.1, 2.2, 2.2), 0.6, Color::hex(0xfa2d48));
+            p.fill(at(8., 20.4, 9., 1.4), 1., Color::WHITE);
             for n in 0..4 {
-                let y = 37. + n as f32 * 5.4;
+                p.fill(at(4.5, 26. + n as f32 * 5.6, 2.2, 2.2), 0.6, Color::hex(0xfa2d48));
+                p.fill(at(8., 26.4 + n as f32 * 5.6, 10., 1.3), 1., line);
+            }
+            // Unclipped album header + soft white pill Play button
+            p.fill(at(27., 8., 18., 18.), 2.6, Color::hex(0xd0a8d8));
+            p.fill(at(48., 11., 18., 3.6), 1., Color::WHITE);
+            p.fill(at(48., 16.5, 12., 1.6), 1., line);
+            p.fill(at(48., 21.5, 13., 4.6), Corner::Capsule, Color::hex(0xf0f0f4));
+            // Clean hairline track rows
+            for n in 0..3 {
+                let y = 31. + n as f32 * 5.4;
                 p.fill(at(27., y, 66., 0.5), 0., Color::white(0.08));
                 p.fill(at(27., y + 2., 34., 1.4), 1., line);
             }
+            // Floating bottom glass playback capsule
+            p.fill(at(34., 47., 52., 9.5), Corner::Capsule, Color::hex(0x232328));
+            p.stroke(at(34., 47., 52., 9.5), Corner::Capsule, 0.7, Color::white(0.18));
+            p.fill(at(52., 49., 5.2, 5.2), 1., Color::hex(0xe4c7a4));
+            p.fill(at(59., 50.2, 13., 1.5), 1., Color::WHITE);
+            p.fill(at(52., 54.8, 12., 0.8), 0., Color::WHITE);
         }
         Skin::Glass => {
             let glass = Color::white(0.15);

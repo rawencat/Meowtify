@@ -30,6 +30,7 @@ data class MeowtifyUiState(
     val player: PlayerSnapshot = PlayerSnapshot(),
     val accentPreset: AccentPreset = AccentPreset.SPOTIFY_GREEN,
     val uiStyle: UiStyle = UiStyle.SPOTIFY,
+    val appIcon: AppIconChoice = AppIconChoice.SPOTIFY,
     val libraryFilter: LibraryFilter = LibraryFilter.ALL,
     val librarySort: LibrarySort = LibrarySort.RECENTS,
     val libraryGridView: Boolean = false,
@@ -136,6 +137,7 @@ class OfflineRepository(private val context: Context) {
         val savedConfig = loadConfig()
         val savedRecents = loadRecents()
         val savedUiStyle = loadUiStyle()
+        val savedAppIcon = loadAppIcon()
         val savedEq = loadEq()
         val savedLast = loadLastPlayback()
         loadStats()
@@ -154,6 +156,7 @@ class OfflineRepository(private val context: Context) {
             downloadConfig = savedConfig,
             hasNetworkConnection = checkCurrentNetwork(),
             uiStyle = savedUiStyle,
+            appIcon = savedAppIcon,
             recentCollectionUris = savedRecents,
             pinnedStorageBytes = pinnedBytes,
             chats = savedChats,
@@ -1274,21 +1277,27 @@ class OfflineRepository(private val context: Context) {
     fun setUiStyle(style: UiStyle) {
         _state.update { it.copy(uiStyle = style) }
         saveUiPrefs()
-        applyLauncherIcon(style)
     }
 
-    private fun applyLauncherIcon(style: UiStyle) {
+    fun setAppIcon(icon: AppIconChoice) {
+        _state.update { it.copy(appIcon = icon, statusMessage = "App icon updated to ${icon.label}") }
+        saveUiPrefs()
+        applyLauncherIcon(icon)
+    }
+
+    private fun applyLauncherIcon(icon: AppIconChoice) {
         runCatching {
             val pm = context.packageManager
             val pkg = context.packageName
             val basePkg = "com.meowtify.mobile"
             val aliases = mapOf(
-                UiStyle.SPOTIFY to android.content.ComponentName(pkg, "$basePkg.IconSpotify"),
-                UiStyle.TIDAL to android.content.ComponentName(pkg, "$basePkg.IconTidal"),
-                UiStyle.APPLE_MUSIC to android.content.ComponentName(pkg, "$basePkg.IconApple")
+                AppIconChoice.SPOTIFY to android.content.ComponentName(pkg, "$basePkg.IconSpotify"),
+                AppIconChoice.TIDAL to android.content.ComponentName(pkg, "$basePkg.IconTidal"),
+                AppIconChoice.APPLE_MUSIC to android.content.ComponentName(pkg, "$basePkg.IconApple"),
+                AppIconChoice.GLASS to android.content.ComponentName(pkg, "$basePkg.IconGlass")
             )
-            aliases.forEach { (s, cn) ->
-                val stateFlag = if (s == style) {
+            aliases.forEach { (choice, cn) ->
+                val stateFlag = if (choice == icon) {
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 } else {
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -1308,6 +1317,7 @@ class OfflineRepository(private val context: Context) {
             runCatching {
                 val obj = JSONObject()
                     .put("ui_style", s.uiStyle.name)
+                    .put("app_icon", s.appIcon.name)
                     .put("wallpaper_dim", s.wallpaperDim.toDouble())
                     .put("wallpaper_blur", s.wallpaperBlurDp.toDouble())
                     .put("wallpaper_card_alpha", s.wallpaperCardAlpha.toDouble())
@@ -1997,6 +2007,12 @@ class OfflineRepository(private val context: Context) {
         val name = JSONObject(uiPrefsFile.readText()).optString("ui_style", UiStyle.SPOTIFY.name)
         runCatching { UiStyle.valueOf(name) }.getOrDefault(UiStyle.SPOTIFY)
     }.getOrDefault(UiStyle.SPOTIFY)
+
+    private fun loadAppIcon(): AppIconChoice = runCatching {
+        if (!uiPrefsFile.exists()) return AppIconChoice.SPOTIFY
+        val name = JSONObject(uiPrefsFile.readText()).optString("app_icon", AppIconChoice.SPOTIFY.name)
+        runCatching { AppIconChoice.valueOf(name) }.getOrDefault(AppIconChoice.SPOTIFY)
+    }.getOrDefault(AppIconChoice.SPOTIFY)
 
     fun release() {
         downloadJob?.cancel()

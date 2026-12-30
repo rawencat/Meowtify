@@ -902,13 +902,19 @@ impl App for Meowtify {
             }
         }
         let active_skin = self.skin().unwrap_or(Skin::Spotify);
-        if self.applied_icon_skin != Some(active_skin) {
+        let target_icon = self
+            .desk
+            .as_ref()
+            .map(|d| d.extra.app_icon)
+            .unwrap_or(AppIcon::Spotify)
+            .resolve(active_skin);
+        if self.applied_icon_skin != Some(target_icon) {
             if let Some(w) = self.window.as_deref() {
-                let ic = chrome::app_icon_for(active_skin);
+                let ic = chrome::app_icon_for(target_icon);
                 if let Ok(win_ic) = rust_glass::winit::window::Icon::from_rgba(ic.rgba, ic.width, ic.height) {
                     w.set_window_icon(Some(win_ic));
                 }
-                self.applied_icon_skin = Some(active_skin);
+                self.applied_icon_skin = Some(target_icon);
             }
         }
         let mut drew_mini = false;

@@ -88,7 +88,7 @@ pub(crate) fn brand_mark(ui: &mut Ui, a: Rect, skin: Skin) {
         }
         Skin::AppleMusic => {
             p.fill(a, a.width() * 0.24, Color::hex(0xfa2d48));
-            p.icon(a.center(), a.width() * 0.62, Icon::Music, Color::WHITE);
+            p.icon(a.center(), a.width() * 0.72, Icon::AppleMusicLogo, Color::WHITE);
         }
         Skin::Spotify => {
             p.icon(a.center(), a.width().min(a.height()) * 0.95, Icon::SpotifyLogo, Color::hex(0x1ed760));
