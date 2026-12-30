@@ -40,7 +40,8 @@ fun HomeVariant(
     onSelectAccent: (AccentPreset) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenProfileDrawer: () -> Unit,
-    onOpenLibrary: () -> Unit = {}
+    onOpenLibrary: () -> Unit = {},
+    onPlayTrack: (Track) -> Unit = {}
 ) {
     AnimatedContent(
         targetState = style,
@@ -55,7 +56,8 @@ fun HomeVariant(
                 onToggleOfflineMode = onToggleOfflineMode,
                 onSelectAccent = onSelectAccent,
                 onOpenSettings = onOpenSettings,
-                onOpenProfileDrawer = onOpenProfileDrawer
+                onOpenProfileDrawer = onOpenProfileDrawer,
+                onPlayTrack = onPlayTrack
             )
             UiStyle.APPLE_MUSIC -> AppleMusicHomeScreen(
                 state = state,

@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -125,7 +126,10 @@ import com.mystify.mobile.ui.components.SpotifyDevicesIcon
 import com.mystify.mobile.ui.components.SpotifyQueueIcon
 import com.mystify.mobile.ui.components.SpotifyShareIcon
 import com.mystify.mobile.ui.components.SpotifyShuffleIcon
+import com.mystify.mobile.ui.components.TidalLinesQueueIcon
+import com.mystify.mobile.ui.components.TidalMicIcon
 import com.mystify.mobile.ui.components.TidalSkipIcon
+import com.mystify.mobile.ui.components.TidalSparklesIcon
 import com.mystify.mobile.ui.components.WordByWordLyricText
 import com.mystify.mobile.ui.components.liquidGlassCard
 import com.mystify.mobile.ui.components.springBounceClick
@@ -1209,17 +1213,24 @@ private fun TidalNowPlayingPlayer(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.width(62.dp).height(38.dp)) {
-                ProfileAvatar(
-                    avatarUrl = null,
-                    name = track.artistNames.take(2),
-                    size = 36.dp,
-                    modifier = Modifier.align(Alignment.CenterStart)
-                )
-                ProfileAvatar(
-                    avatarUrl = state.auth.avatarUrl ?: track.artUrl,
-                    name = track.artistNames,
-                    size = 36.dp,
+            val initials = track.artistNames.split(",", " ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "A" }
+            Box(modifier = Modifier.width(66.dp).height(40.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .align(Alignment.CenterStart),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(initials, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                ArtworkBox(
+                    colorStart = track.artColorStart,
+                    colorEnd = track.artColorEnd,
+                    size = 38.dp,
+                    cornerRadius = 19.dp,
+                    artUrl = track.artUrl,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
@@ -1309,19 +1320,56 @@ private fun TidalNowPlayingPlayer(
 
         Spacer(Modifier.height(10.dp))
 
-        // White scrubber bar + elapsed / GOLD QUALITY BADGE / total
-        Slider(
-            value = displayPosMs.toFloat().coerceIn(0f, durMs.toFloat()),
-            onValueChange = onSeekDrag,
-            onValueChangeFinished = onSeekFinish,
-            valueRange = 0f..durMs.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-            ),
-            modifier = Modifier.fillMaxWidth().height(20.dp)
-        )
+        // 1:1 TIDAL scrubber bar: sleek white progress line + VERTICAL rounded pill thumb!
+        val frac = (displayPosMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .pointerInput(durMs) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeek((ratio * durMs).toLong())
+                    }
+                }
+                .pointerInput(durMs) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { onSeekFinish() },
+                        onDragCancel = { onSeekFinish() }
+                    ) { change, _ ->
+                        change.consume()
+                        val ratio = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeekDrag(ratio * durMs)
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.25f))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(frac)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White)
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                if (frac > 0.01f) Spacer(Modifier.weight(frac))
+                Box(
+                    modifier = Modifier
+                        .width(4.5.dp)
+                        .height(17.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White)
+                )
+                if (frac < 0.99f) Spacer(Modifier.weight(1f - frac))
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1383,42 +1431,47 @@ private fun TidalNowPlayingPlayer(
 
         Spacer(Modifier.height(16.dp))
 
-        // Bottom row of 5 frosted circular buttons: Queue, Lyrics, Speed/Pitch | Devices, More
+        // Exact 5 bottom frosted circular buttons from real TIDAL screenshot:
+        // Left: Queue (4 lines) | Sparkles (Speed/FX) | Mic (Lyrics)  —  Right: Device | More
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TidalCircleBtn(Icons.AutoMirrored.Filled.QueueMusic, subView == PlayerSubView.QUEUE) {
+                TidalCircleContentBtn(subView == PlayerSubView.QUEUE, {
                     onSetSubView(if (subView == PlayerSubView.QUEUE) PlayerSubView.ART else PlayerSubView.QUEUE)
-                }
-                TidalCircleBtn(Icons.Filled.FormatQuote, subView == PlayerSubView.LYRICS) {
-                    onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS)
-                }
-                TidalCircleBtn(Icons.Filled.Speed, state.player.eq.pitchSemitones != 0f || state.player.eq.speed != 1f) {
+                }) { TidalLinesQueueIcon(tint = Color.White, size = 20.dp) }
+                TidalCircleContentBtn(state.player.eq.effectMask != 0 || state.player.eq.speed != 1f, {
                     onOpenMoreModal()
-                }
+                }) { TidalSparklesIcon(tint = Color.White, size = 20.dp) }
+                TidalCircleContentBtn(subView == PlayerSubView.LYRICS, {
+                    onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS)
+                }) { TidalMicIcon(tint = Color.White, size = 20.dp) }
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TidalCircleBtn(Icons.Filled.DevicesOther, false) { onOpenDevicesModal() }
-                TidalCircleBtn(Icons.Filled.MoreHoriz, false) { onOpenMoreModal() }
+                TidalCircleContentBtn(false, { onOpenDevicesModal() }) {
+                    SpotifyDevicesIcon(tint = Color.White, size = 19.dp)
+                }
+                TidalCircleContentBtn(false, { onOpenMoreModal() }) {
+                    Icon(Icons.Filled.MoreHoriz, contentDescription = "More", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TidalCircleBtn(icon: ImageVector, active: Boolean, onClick: () -> Unit) {
+private fun TidalCircleContentBtn(active: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(44.dp)
             .clip(CircleShape)
-            .background(if (active) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.14f))
+            .background(if (active) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f))
             .springBounceClick { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        content()
     }
 }
 

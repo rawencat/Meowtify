@@ -51,8 +51,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystify.mobile.data.AccentPreset
+import com.mystify.mobile.data.CollectionKind
 import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.PlaylistCollection
+import com.mystify.mobile.data.Track
 import com.mystify.mobile.ui.components.ArtworkBox
 import com.mystify.mobile.ui.components.DownloadCountPill
 import com.mystify.mobile.ui.components.OfflineBanner
@@ -72,19 +74,64 @@ fun HomeScreen(
     onToggleOfflineMode: () -> Unit,
     onSelectAccent: (AccentPreset) -> Unit,
     onOpenSettings: () -> Unit = {},
-    onOpenProfileDrawer: () -> Unit = {}
+    onOpenProfileDrawer: () -> Unit = {},
+    onPlayTrack: (Track) -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
     val showExtras = env.showMystifyExtras || state.isOffline
     var homePill by remember { mutableStateOf("All") }
-    val recentFour = remember(state.collections, state.recentCollectionUris, homePill) {
-        val base = when (homePill) {
-            "Playlists" -> state.collections.filter { it.kind == com.mystify.mobile.data.CollectionKind.PLAYLIST }
-            "Albums" -> state.collections.filter { it.kind == com.mystify.mobile.data.CollectionKind.ALBUM }
-            else -> state.recentFourCollections
+
+    val filteredCollections = remember(state.collections, state.recentCollectionUris, homePill) {
+        val ordered = state.recentCollectionUris.mapNotNull { u -> state.collections.find { it.uri == u } }
+        val combined = (ordered + state.collections).distinctBy { it.uri }
+        when (homePill) {
+            "Playlists" -> combined.filter { it.kind == CollectionKind.PLAYLIST }
+            "Albums" -> combined.filter { it.kind == CollectionKind.ALBUM }
+            else -> combined
         }
-        base.take(4).ifEmpty { state.recentFourCollections }
+    }
+
+    // 2 columns × 4 rows = 8 recent playlists/albums (real Spotify mobile Home!)
+    val quickEight = remember(filteredCollections) { filteredCollections.take(8) }
+    val jumpBackIn = remember(filteredCollections) { filteredCollections.drop(2).take(10).ifEmpty { filteredCollections.take(8) } }
+    val yourPlaylists = remember(state.collections) { state.collections.filter { it.kind == CollectionKind.PLAYLIST || it.kind == CollectionKind.LIKED_SONGS } }
+    val albumsYouLike = remember(state.collections, state.tracks) {
+        val fromCols = state.collections.filter { it.kind == CollectionKind.ALBUM }
+        if (fromCols.isNotEmpty()) fromCols.take(10)
+        else {
+            state.tracks.values
+                .filter { it.albumName.isNotBlank() }
+                .groupBy { it.albumName }
+                .values
+                .sortedByDescending { grp -> grp.count { it.liked } * 10 + grp.size }
+                .take(10)
+                .map { it.first() }
+                .let { emptyList() }
+        }
+    }
+    val likedAlbumTracks = remember(state.tracks) {
+        state.tracks.values
+            .filter { it.albumName.isNotBlank() }
+            .distinctBy { it.albumName }
+            .sortedByDescending { it.liked }
+            .take(10)
+    }
+    val favoriteArtists = remember(state.tracks, state.stats.topArtists) {
+        val artByArtist = mutableMapOf<String, Track>()
+        state.tracks.values.forEach { t ->
+            val primary = t.artistNames.split(",").firstOrNull()?.trim().orEmpty()
+            if (primary.isNotBlank() && primary !in artByArtist) artByArtist[primary] = t
+        }
+        val ranked = state.stats.topArtists.mapNotNull { (name, _) -> artByArtist[name]?.let { name to it } }
+        (ranked + artByArtist.entries.map { it.key to it.value }).distinctBy { it.first }.take(12)
+    }
+    val recentTracks = remember(state.tracks) {
+        state.tracks.values.toList().take(12)
+    }
+    val recommendedToday = remember(state.tracks) {
+        val all = state.tracks.values.toList()
+        (all.filter { it.liked }.reversed() + all.reversed()).distinctBy { it.uri }.take(12)
     }
     val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Good morning"
@@ -216,12 +263,12 @@ fun HomeScreen(
             }
         }
 
-        // Spotify-style 2x2 grid: only 4 recent playlists (or shimmer skeleton while loading)
+        // Spotify-style 2x4 grid: 2 columns × 4 rows = 8 recent playlists/albums
         item {
-            if (recentFour.isEmpty() && state.isLoadingLibrary) {
+            if (quickEight.isEmpty() && state.isLoadingLibrary) {
                 QuickPickGridSkeleton()
             } else {
-                val pairs = recentFour.chunked(2)
+                val pairs = quickEight.chunked(2)
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -311,71 +358,230 @@ fun HomeScreen(
             }
         }
 
-        // Keep Home focused: show only the 4 recent playlists above.
-        item {
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = if (state.isOffline) "Recent Offline" else "Recently Played",
-                color = MystifyColors.TextPrimary,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(recentFour, key = { it.uri }) { col ->
-                    val dl = state.downloadedCountFor(col)
-                    val total = state.totalCountFor(col)
-                    val grayed = state.isOffline && dl == 0
-                    Column(
-                        modifier = Modifier
-                            .width(148.dp)
-                            .clickable { onOpenCollection(col) }
-                            .alpha(if (grayed) 0.52f else 1f)
-                    ) {
-                        Box {
-                            ArtworkBox(
-                                colorStart = col.artColorStart,
-                                colorEnd = col.artColorEnd,
-                                size = 148.dp,
-                                cornerRadius = 8.dp,
-                                grayedOut = grayed,
-                                icon = iconForCollection(col.kind, col.uri),
-                                artUrl = col.artUrl
-                            )
-                            if (showExtras) {
-                                DownloadCountPill(
-                                    downloaded = dl,
-                                    total = total,
-                                    isOffline = state.isOffline,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(8.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = col.title,
-                            color = if (grayed) MystifyColors.OfflineGrayText else MystifyColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (state.isOffline) "$dl of $total downloaded" else col.subtitle,
-                            color = if (grayed) MystifyColors.OfflineGraySubtext else MystifyColors.TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+        // 1. Jump back in (Spotify mobile shelf)
+        if (jumpBackIn.isNotEmpty()) {
+            item {
+                HomeShelfHeader(if (state.isOffline) "Recent Offline" else "Jump back in")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(jumpBackIn, key = { "jbi:${it.uri}" }) { col ->
+                        HomeCollectionCard(col, state, showExtras) { onOpenCollection(col) }
                     }
                 }
             }
         }
+
+        // 2. Favorite artists (circular cards — real artists from library/stats!)
+        if (favoriteArtists.isNotEmpty()) {
+            item {
+                HomeShelfHeader("Your favorite artists")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(favoriteArtists, key = { "art:${it.first}" }) { (artistName, sampleTrack) ->
+                        Column(
+                            modifier = Modifier.width(126.dp).clickable { onPlayTrack(sampleTrack) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ArtworkBox(
+                                colorStart = sampleTrack.artColorStart,
+                                colorEnd = sampleTrack.artColorEnd,
+                                size = 122.dp,
+                                cornerRadius = 61.dp,
+                                grayedOut = !state.canPlay(sampleTrack),
+                                artUrl = sampleTrack.artUrl
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = artistName,
+                                color = MystifyColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Albums featuring songs you like
+        if (albumsYouLike.isNotEmpty() || likedAlbumTracks.isNotEmpty()) {
+            item {
+                HomeShelfHeader("Albums featuring songs you like")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (albumsYouLike.isNotEmpty()) {
+                        items(albumsYouLike, key = { "alb:${it.uri}" }) { col ->
+                            HomeCollectionCard(col, state, showExtras) { onOpenCollection(col) }
+                        }
+                    } else {
+                        items(likedAlbumTracks, key = { "albt:${it.uri}" }) { track ->
+                            HomeTrackCard(track, state.canPlay(track)) { onPlayTrack(track) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Recents (tracks)
+        if (recentTracks.isNotEmpty()) {
+            item {
+                HomeShelfHeader("Recents")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(recentTracks, key = { "rect:${it.uri}" }) { track ->
+                        HomeTrackCard(track, state.canPlay(track), size = 122.dp) { onPlayTrack(track) }
+                    }
+                }
+            }
+        }
+
+        // 5. Your playlists
+        if (yourPlaylists.isNotEmpty()) {
+            item {
+                HomeShelfHeader("Your playlists")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(yourPlaylists, key = { "ypl:${it.uri}" }) { col ->
+                        HomeCollectionCard(col, state, showExtras) { onOpenCollection(col) }
+                    }
+                }
+            }
+        }
+
+        // 6. Recommended for today
+        if (recommendedToday.isNotEmpty()) {
+            item {
+                HomeShelfHeader("Recommended for today")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(recommendedToday, key = { "rec:${it.uri}" }) { track ->
+                        HomeTrackCard(track, state.canPlay(track), size = 142.dp) { onPlayTrack(track) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeShelfHeader(title: String) {
+    Column {
+        Spacer(Modifier.height(22.dp))
+        Text(
+            text = title,
+            color = MystifyColors.TextPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun HomeCollectionCard(
+    col: PlaylistCollection,
+    state: MystifyUiState,
+    showExtras: Boolean,
+    onClick: () -> Unit
+) {
+    val dl = state.downloadedCountFor(col)
+    val total = state.totalCountFor(col)
+    val grayed = state.isOffline && dl == 0
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .clickable { onClick() }
+            .alpha(if (grayed) 0.52f else 1f)
+    ) {
+        Box {
+            ArtworkBox(
+                colorStart = col.artColorStart,
+                colorEnd = col.artColorEnd,
+                size = 148.dp,
+                cornerRadius = 8.dp,
+                grayedOut = grayed,
+                icon = iconForCollection(col.kind, col.uri),
+                artUrl = col.artUrl
+            )
+            if (showExtras) {
+                DownloadCountPill(
+                    downloaded = dl,
+                    total = total,
+                    isOffline = state.isOffline,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = col.title,
+            color = if (grayed) MystifyColors.OfflineGrayText else MystifyColors.TextPrimary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = if (state.isOffline) "$dl of $total downloaded" else col.subtitle,
+            color = if (grayed) MystifyColors.OfflineGraySubtext else MystifyColors.TextSecondary,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HomeTrackCard(
+    track: Track,
+    playable: Boolean,
+    size: androidx.compose.ui.unit.Dp = 142.dp,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(size)
+            .clickable { onClick() }
+            .alpha(if (playable) 1f else 0.52f)
+    ) {
+        ArtworkBox(
+            colorStart = track.artColorStart,
+            colorEnd = track.artColorEnd,
+            size = size,
+            cornerRadius = 8.dp,
+            grayedOut = !playable,
+            artUrl = track.artUrl
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = track.title,
+            color = if (playable) MystifyColors.TextPrimary else MystifyColors.OfflineGrayText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = track.artistNames,
+            color = if (playable) MystifyColors.TextSecondary else MystifyColors.OfflineGraySubtext,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

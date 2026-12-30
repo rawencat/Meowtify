@@ -307,7 +307,8 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                         onSelectAccent = { repository.setAccentPreset(it) },
                         onOpenSettings = { showSettings = true },
                         onOpenProfileDrawer = { showProfileDrawer = true },
-                        onOpenLibrary = { selectedTab = AppTab.LIBRARY }
+                        onOpenLibrary = { selectedTab = AppTab.LIBRARY },
+                        onPlayTrack = { repository.playTrack(it.uri) }
                     )
 
                     AppTab.SEARCH -> SearchVariant(

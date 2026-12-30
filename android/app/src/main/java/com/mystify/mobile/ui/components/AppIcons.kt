@@ -501,6 +501,54 @@ fun TidalSkipIcon(next: Boolean, tint: Color, size: Dp = 28.dp) {
     }
 }
 
+/** Exact TIDAL Now Playing bottom icons (matching real screenshot: Queue, Sparkles, Mic, Device). */
+@Composable
+fun TidalLinesQueueIcon(tint: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.095f
+        listOf(0.24f, 0.42f, 0.60f, 0.78f).forEach { y ->
+            drawLine(tint, Offset(w * 0.16f, h * y), Offset(w * 0.84f, h * y), strokeWidth = sw, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+fun TidalSparklesIcon(tint: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        fun star(cx: Float, cy: Float, r: Float) {
+            val p = Path().apply {
+                moveTo(cx, cy - r)
+                quadraticTo(cx, cy, cx + r, cy)
+                quadraticTo(cx, cy, cx, cy + r)
+                quadraticTo(cx, cy, cx - r, cy)
+                quadraticTo(cx, cy, cx, cy - r)
+                close()
+            }
+            drawPath(p, tint, style = Fill)
+        }
+        star(w * 0.44f, h * 0.54f, w * 0.30f)
+        star(w * 0.78f, h * 0.24f, w * 0.14f)
+    }
+}
+
+@Composable
+fun TidalMicIcon(tint: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.085f
+        // Tilted handheld stage microphone matching real TIDAL Lyrics button
+        drawCircle(tint, radius = w * 0.18f, center = Offset(w * 0.64f, h * 0.34f), style = Stroke(sw))
+        drawLine(tint, Offset(w * 0.52f, h * 0.46f), Offset(w * 0.24f, h * 0.78f), strokeWidth = sw * 1.15f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.58f, h * 0.52f), Offset(w * 0.31f, h * 0.84f), strokeWidth = sw * 1.15f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.24f, h * 0.78f), Offset(w * 0.31f, h * 0.84f), strokeWidth = sw * 1.1f, cap = StrokeCap.Round)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Live Animated Equalizer Bars (shown next to active playing track)
 // ---------------------------------------------------------------------------

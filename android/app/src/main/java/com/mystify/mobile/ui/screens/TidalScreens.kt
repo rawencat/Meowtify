@@ -1,9 +1,12 @@
 package com.mystify.mobile.ui.screens
 
 import android.content.Intent
+import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,10 +68,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import com.mystify.mobile.data.CoverImageCache
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -461,6 +469,13 @@ fun TidalPlaylistDetailScreen(
     val allLiked = tracks.isNotEmpty() && tracks.all { it.liked }
     val tint = Color(collection.artColorStart)
     var showCreditsModal by remember { mutableStateOf(false) }
+    var headerArtBmp by remember(collection.artUrl) { mutableStateOf<android.graphics.Bitmap?>(collection.artUrl?.let { CoverImageCache.getMemoryCached(it) }) }
+    LaunchedEffect(collection.artUrl) {
+        val url = collection.artUrl
+        if (!url.isNullOrBlank() && headerArtBmp == null) {
+            headerArtBmp = CoverImageCache.load(url)
+        }
+    }
     val shareCollection: () -> Unit = {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -483,7 +498,29 @@ fun TidalPlaylistDetailScreen(
         )
     ) {
         item {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // 1:1 TIDAL Album/Playlist hero with blurred album cover backdrop behind centered crisp artwork
+            Box(modifier = Modifier.fillMaxWidth()) {
+                headerArtBmp?.let { bmp ->
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .let { m -> if (Build.VERSION.SDK_INT >= 31) m.blur(32.dp) else m }
+                            .alpha(0.38f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Black.copy(alpha = 0.25f), if (env.hasWallpaper) Color.Transparent else Color.Black)
+                                )
+                            )
+                    )
+                }
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
                     IconButton(onClick = { showCreditsModal = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Color.White) }
@@ -541,6 +578,7 @@ fun TidalPlaylistDetailScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Download", color = Color(0xFF9A9AA2), fontSize = 13.sp, modifier = Modifier.weight(1f))
                     Switch(checked = allDone, onCheckedChange = { onToggleCollectionDownload() }, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White))
+                }
                 }
             }
         }
