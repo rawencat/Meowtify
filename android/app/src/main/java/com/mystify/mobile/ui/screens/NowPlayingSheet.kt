@@ -808,7 +808,6 @@ private fun SpotifyNormalPlayer(
                     cardColor = if (state.lyricsLiquidBg) Color.Transparent else lyricsCardColor,
                     isGlass = false,
                     enableDepthBlur = state.lyricsDepthBlur,
-                    enableLongNoteFx = state.lyricsLongNoteFx,
                     enableCascadeScroll = state.lyricsCascadeScroll,
                     enableSoloDots = state.lyricsSoloDots,
                     onSeek = onSeek
@@ -1162,7 +1161,6 @@ private fun AppleMusic2026Player(
                                 cardColor = Color.Transparent,
                                 isGlass = true,
                                 enableDepthBlur = state.lyricsDepthBlur,
-                                enableLongNoteFx = state.lyricsLongNoteFx,
                                 enableCascadeScroll = state.lyricsCascadeScroll,
                                 enableSoloDots = state.lyricsSoloDots,
                                 onSeek = onSeek
@@ -1392,7 +1390,6 @@ private fun TidalNowPlayingPlayer(
                         cardColor = if (state.lyricsLiquidBg) Color.Transparent else Color.Black.copy(alpha = 0.25f),
                         isGlass = true,
                         enableDepthBlur = state.lyricsDepthBlur,
-                        enableLongNoteFx = state.lyricsLongNoteFx,
                         enableCascadeScroll = state.lyricsCascadeScroll,
                         enableSoloDots = state.lyricsSoloDots,
                         onSeek = onSeek
@@ -1620,7 +1617,6 @@ private fun FullLyricsPanel(
     cardColor: Color,
     isGlass: Boolean,
     enableDepthBlur: Boolean = true,
-    enableLongNoteFx: Boolean = true,
     enableCascadeScroll: Boolean = true,
     enableSoloDots: Boolean = true,
     onSeek: (Long) -> Unit
@@ -1660,11 +1656,6 @@ private fun FullLyricsPanel(
                         (positionMs - line.timeMs >= 2_800L) &&
                         (nextTime - positionMs >= 900L)
 
-                    val lineScale by animateFloatAsState(
-                        targetValue = if (isActive && isGlass) 1.03f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                        label = "lyricPop"
-                    )
                     // Only allocate cascade animation when enabled & close to focus
                     val cascadeY = if (enableCascadeScroll && distance <= 5) {
                         val anim by animateFloatAsState(
@@ -1691,8 +1682,6 @@ private fun FullLyricsPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
-                                scaleX = lineScale
-                                scaleY = lineScale
                                 translationY = cascadeY
                                 alpha = targetAlpha
                             }
@@ -1709,7 +1698,6 @@ private fun FullLyricsPanel(
                             isPlaying = isPlaying,
                             fontSize = if (isGlass) 31.sp else 26.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            enableLongNoteFx = enableLongNoteFx,
                             // Prevent double-alpha multiplication with Column's targetAlpha!
                             inactiveColor = Color.White
                         )

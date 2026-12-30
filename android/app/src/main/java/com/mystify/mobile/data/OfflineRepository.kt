@@ -51,7 +51,6 @@ data class MystifyUiState(
     val showMystifyExtras: Boolean = false,
     val lyricsLiquidBg: Boolean = true,
     val lyricsDepthBlur: Boolean = true,
-    val lyricsLongNoteFx: Boolean = true,
     val lyricsCascadeScroll: Boolean = true,
     val lyricsSoloDots: Boolean = true,
     val connectDevices: List<ConnectDevice> = emptyList(),
@@ -166,7 +165,6 @@ class OfflineRepository(private val context: Context) {
             showMystifyExtras = loadShowMystifyExtras(),
             lyricsLiquidBg = loadUiBool("lyrics_liquid_bg", true),
             lyricsDepthBlur = loadUiBool("lyrics_depth_blur", true),
-            lyricsLongNoteFx = loadUiBool("lyrics_long_note_fx", true),
             lyricsCascadeScroll = loadUiBool("lyrics_cascade_scroll", true),
             lyricsSoloDots = loadUiBool("lyrics_solo_dots", true),
             player = PlayerSnapshot(
@@ -1147,11 +1145,6 @@ class OfflineRepository(private val context: Context) {
         saveUiPrefs()
     }
 
-    fun setLyricsLongNoteFx(on: Boolean) {
-        _state.update { it.copy(lyricsLongNoteFx = on) }
-        saveUiPrefs()
-    }
-
     fun setLyricsCascadeScroll(on: Boolean) {
         _state.update { it.copy(lyricsCascadeScroll = on) }
         saveUiPrefs()
@@ -1209,7 +1202,6 @@ class OfflineRepository(private val context: Context) {
                     .put("show_mystify_extras", s.showMystifyExtras)
                     .put("lyrics_liquid_bg", s.lyricsLiquidBg)
                     .put("lyrics_depth_blur", s.lyricsDepthBlur)
-                    .put("lyrics_long_note_fx", s.lyricsLongNoteFx)
                     .put("lyrics_cascade_scroll", s.lyricsCascadeScroll)
                     .put("lyrics_solo_dots", s.lyricsSoloDots)
                 if (s.customAccentArgb != null) {

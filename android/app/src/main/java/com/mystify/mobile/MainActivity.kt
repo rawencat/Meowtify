@@ -238,7 +238,6 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                 onSetShowMystifyExtras = { repository.setShowMystifyExtras(it) },
                 onSetLyricsLiquidBg = { repository.setLyricsLiquidBg(it) },
                 onSetLyricsDepthBlur = { repository.setLyricsDepthBlur(it) },
-                onSetLyricsLongNoteFx = { repository.setLyricsLongNoteFx(it) },
                 onSetLyricsCascadeScroll = { repository.setLyricsCascadeScroll(it) },
                 onSetLyricsSoloDots = { repository.setLyricsSoloDots(it) },
                 onOpenDownloads = {
@@ -322,7 +321,9 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                         onPlayTrack = { repository.playTrack(it.uri) },
                         onToggleDownload = { repository.toggleTrackDownload(it.uri) },
                         onToggleLike = { repository.toggleLike(it.uri) },
-                        onGoToDownloads = { selectedTab = AppTab.DOWNLOADS }
+                        onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
+                        onOpenProfileDrawer = { showProfileDrawer = true },
+                        onOpenStats = { showStats = true }
                     )
 
                     AppTab.LIBRARY -> LibraryVariant(

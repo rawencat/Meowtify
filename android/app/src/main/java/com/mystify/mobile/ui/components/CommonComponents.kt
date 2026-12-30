@@ -221,7 +221,6 @@ fun WordByWordLyricText(
     fontWeight: FontWeight = FontWeight.Bold,
     maxLines: Int = Int.MAX_VALUE,
     isPlaying: Boolean = true,
-    enableLongNoteFx: Boolean = false,
     inactiveColor: Color = if (isPast) Color.White.copy(alpha = 0.64f) else Color.White.copy(alpha = 0.46f),
     modifier: Modifier = Modifier
 ) {
@@ -262,18 +261,6 @@ fun WordByWordLyricText(
     val durMs = (lineEnd - line.timeMs).coerceAtLeast(600L)
     val lineProgress = ((smoothPosMs - line.timeMs).toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
 
-    // Optional gentle elastic lift & wave on sustained notes (pure GPU graphicsLayer!)
-    val isLongHeld = enableLongNoteFx && durMs >= 2600L && lineProgress in 0.08f..0.95f
-    val fxModifier = if (isLongHeld) {
-        Modifier.graphicsLayer {
-            val wave = kotlin.math.sin((smoothPosMs - line.timeMs) / 1000.0 * 4.2).toFloat()
-            val pulse = 1.0f + 0.013f * wave
-            scaleX = pulse
-            scaleY = pulse
-            translationY = -2.5f - 2.0f * kotlin.math.abs(wave)
-        }
-    } else Modifier
-
     val dimWhite = Color.White.copy(alpha = 0.42f)
 
     if (line.syllables.isNotEmpty()) {
@@ -302,7 +289,7 @@ fun WordByWordLyricText(
             lineHeight = fontSize * 1.24f,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = modifier.then(fxModifier)
+            modifier = modifier
         )
     } else {
         var measuredWidth by remember(line.text, fontSize) { mutableFloatStateOf(0f) }
@@ -342,7 +329,7 @@ fun WordByWordLyricText(
                     val w = res.size.width.toFloat()
                     if (abs(w - measuredWidth) > 2f) measuredWidth = w
                 },
-                modifier = modifier.then(fxModifier)
+                modifier = modifier
             )
         } else {
             // Native Skia single-pass soft-feathered horizontal gradient sweep
@@ -375,7 +362,7 @@ fun WordByWordLyricText(
                     val nw = res.size.width.toFloat()
                     if (abs(nw - measuredWidth) > 2f) measuredWidth = nw
                 },
-                modifier = modifier.then(fxModifier)
+                modifier = modifier
             )
         }
     }

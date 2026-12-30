@@ -126,7 +126,6 @@ fun SettingsScreen(
     onSetShowMystifyExtras: (Boolean) -> Unit = {},
     onSetLyricsLiquidBg: (Boolean) -> Unit = {},
     onSetLyricsDepthBlur: (Boolean) -> Unit = {},
-    onSetLyricsLongNoteFx: (Boolean) -> Unit = {},
     onSetLyricsCascadeScroll: (Boolean) -> Unit = {},
     onSetLyricsSoloDots: (Boolean) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
@@ -449,13 +448,6 @@ fun SettingsScreen(
                     checked = state.lyricsDepthBlur,
                     accent = accent,
                     onChange = onSetLyricsDepthBlur
-                )
-                SettingsToggleRow(
-                    title = "Long-Note Elastic Motion",
-                    subtitle = "Gentle breathing lift when a verse is held",
-                    checked = state.lyricsLongNoteFx,
-                    accent = accent,
-                    onChange = onSetLyricsLongNoteFx
                 )
                 SettingsToggleRow(
                     title = "Cascade Scroll Motion",

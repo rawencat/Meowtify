@@ -83,7 +83,9 @@ fun SearchVariant(
     onPlayTrack: (Track) -> Unit,
     onToggleDownload: (Track) -> Unit,
     onToggleLike: (Track) -> Unit,
-    onGoToDownloads: () -> Unit
+    onGoToDownloads: () -> Unit,
+    onOpenProfileDrawer: () -> Unit = {},
+    onOpenStats: () -> Unit = {}
 ) {
     AnimatedContent(
         targetState = style,
@@ -91,7 +93,15 @@ fun SearchVariant(
         label = "searchVariant"
     ) { active ->
         when (active) {
-            UiStyle.SPOTIFY -> SearchScreen(state, onPlayTrack, onToggleDownload, onToggleLike, onGoToDownloads)
+            UiStyle.SPOTIFY -> SearchScreen(
+                state = state,
+                onPlayTrack = onPlayTrack,
+                onToggleDownload = onToggleDownload,
+                onToggleLike = onToggleLike,
+                onGoToDownloads = onGoToDownloads,
+                onOpenProfileDrawer = onOpenProfileDrawer,
+                onOpenStats = onOpenStats
+            )
             UiStyle.APPLE_MUSIC -> AppleMusicSearchScreen(state, onPlayTrack, onToggleLike)
             UiStyle.TIDAL -> TidalSearchScreen(state, onPlayTrack, onToggleDownload, onToggleLike)
         }
