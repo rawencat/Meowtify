@@ -1,6 +1,6 @@
 /*
  * @name Dynamic
- * @author Mystify
+ * @author Meowtify
  * @layout spotify
  * @about The cover of the song behind the app, and its color on the buttons.
  */
@@ -24,7 +24,7 @@
 }
 
 <script>
-const { theme, settings } = Mystify;
+const { theme, settings } = Meowtify;
 const looks = {
     dark: { bgTop: "#0a0a0a", bgBottom: "#0a0a0a", panel: "#121212", raised: "#242424", hover: "#333333", popup: "#242424", text: "#ffffff", muted: "#c2c2c2", faint: "#8a8a8a" },
     light: { bgTop: "#ffffff", bgBottom: "#ffffff", panel: "#f4f4f4", raised: "#e6e6e6", hover: "#d6d6d6", popup: "#ffffff", text: "#111111", muted: "#4a4a4a", faint: "#767676" },
@@ -35,12 +35,12 @@ settings.define([
     { id: "moving", type: "toggle", label: "Move the cover while music plays", default: true },
 ]);
 
-const button = new Mystify.Topbar.Button("", "", () => settings.set("light", !settings.get("light")));
+const button = new Meowtify.Topbar.Button("", "", () => settings.set("light", !settings.get("light")));
 
 function paint() {
     const light = settings.get("light");
     const look = looks[light ? "light" : "dark"];
-    const cover = Mystify.Player.data?.item?.color ?? "#1ed760";
+    const cover = Meowtify.Player.data?.item?.color ?? "#1ed760";
     theme.set({
         ...look,
         accent: theme.readable(theme.shade(cover, light ? 0.4 : 0.6), look.raised),
@@ -51,7 +51,7 @@ function paint() {
     button.icon = light ? "Moon" : "Sun";
 }
 
-Mystify.Player.addEventListener("colorchange", paint);
+Meowtify.Player.addEventListener("colorchange", paint);
 settings.onChange(paint);
 paint();
 </script>

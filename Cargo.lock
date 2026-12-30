@@ -1931,6 +1931,117 @@ dependencies = [
 ]
 
 [[package]]
+name = "meowtify"
+version = "0.9.9"
+dependencies = [
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "cpal",
+ "flate2",
+ "futures-util",
+ "image",
+ "libc",
+ "log",
+ "meowtify-core",
+ "meowtify-player",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-media-player",
+ "protobuf",
+ "protobuf-codegen",
+ "reqwest",
+ "ring",
+ "rquickjs",
+ "rust-glass",
+ "rust_h264",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+ "windows",
+ "windows-registry",
+ "winresource",
+ "zbus",
+]
+
+[[package]]
+name = "meowtify-android"
+version = "0.9.9"
+dependencies = [
+ "futures-util",
+ "jni",
+ "meowtify-audio",
+ "meowtify-core",
+ "meowtify-player",
+ "ndk-context",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "meowtify-audio"
+version = "0.9.9"
+dependencies = [
+ "claxon",
+ "cpal",
+ "futures",
+ "lewton",
+ "libc",
+ "pulseaudio",
+ "rusty_mp3",
+ "serde",
+ "symphonia",
+]
+
+[[package]]
+name = "meowtify-core"
+version = "0.9.9"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "flate2",
+ "if-addrs",
+ "md-5",
+ "mdns-sd",
+ "meowtify-audio",
+ "meowtify-proto",
+ "protobuf",
+ "quick-xml",
+ "reqwest",
+ "ring",
+ "rustls",
+ "rustls-webpki",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "meowtify-player"
+version = "0.9.9"
+dependencies = [
+ "meowtify-audio",
+ "meowtify-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "meowtify-proto"
+version = "0.9.9"
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1983,117 +2094,6 @@ name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
-name = "mystify"
-version = "0.9.9"
-dependencies = [
- "base64 0.22.1",
- "block2 0.6.2",
- "cpal",
- "flate2",
- "futures-util",
- "image",
- "libc",
- "log",
- "mystify-core",
- "mystify-player",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-media-player",
- "protobuf",
- "protobuf-codegen",
- "reqwest",
- "ring",
- "rquickjs",
- "rust-glass",
- "rust_h264",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "uuid",
- "windows",
- "windows-registry",
- "winresource",
- "zbus",
-]
-
-[[package]]
-name = "mystify-android"
-version = "0.9.9"
-dependencies = [
- "futures-util",
- "jni",
- "mystify-audio",
- "mystify-core",
- "mystify-player",
- "ndk-context",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "mystify-audio"
-version = "0.9.9"
-dependencies = [
- "claxon",
- "cpal",
- "futures",
- "lewton",
- "libc",
- "pulseaudio",
- "rusty_mp3",
- "serde",
- "symphonia",
-]
-
-[[package]]
-name = "mystify-core"
-version = "0.9.9"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "flate2",
- "if-addrs",
- "md-5",
- "mdns-sd",
- "mystify-audio",
- "mystify-proto",
- "protobuf",
- "quick-xml",
- "reqwest",
- "ring",
- "rustls",
- "rustls-webpki",
- "security-framework",
- "serde",
- "serde_json",
- "socket2",
- "tempfile",
- "tokio",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
-name = "mystify-player"
-version = "0.9.9"
-dependencies = [
- "mystify-audio",
- "mystify-core",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "mystify-proto"
-version = "0.9.9"
 
 [[package]]
 name = "naga"

@@ -1,6 +1,6 @@
 /*
  * @name Spectrum
- * @author Mystify
+ * @author Meowtify
  * @layout spotify
  * @about Black panels in a light that runs through the rainbow once per song.
  */
@@ -27,7 +27,7 @@
 }
 
 <script>
-const { theme, settings, Player } = Mystify;
+const { theme, settings, Player } = Meowtify;
 
 settings.define([
     { id: "rounds", type: "number", label: "Rounds through the rainbow per song", min: 1, max: 10, step: 1, default: 1 },

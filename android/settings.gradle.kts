@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MystifyMobile"
+rootProject.name = "MeowtifyMobile"
 include(":app")

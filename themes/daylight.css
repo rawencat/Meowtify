@@ -1,6 +1,6 @@
 /*
  * @name Daylight
- * @author Mystify
+ * @author Meowtify
  * @layout glass
  * @about A sky that follows the clock, from sunrise to night.
  */
@@ -20,7 +20,7 @@
 }
 
 <script>
-const { theme, settings } = Mystify;
+const { theme, settings } = Meowtify;
 // Hour, top and bottom of the sky, and the color of the buttons.
 const sky = [
     [0, "#070b1f", "#141a3a", "#a9b8ff"],

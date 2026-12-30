@@ -1,0 +1,19 @@
+[package]
+name = "meowtify-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+lab = ["meowtify-audio/lab"]
+
+[dependencies]
+meowtify-core = { path = "../meowtify-core" }
+meowtify-audio = { path = "../meowtify-audio" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Its silent output, so tests of the whole player are not heard.
+meowtify-audio = { path = "../meowtify-audio", features = ["lab"] }

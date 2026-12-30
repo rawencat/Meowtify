@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.mystify.mobile"
+    namespace = "com.meowtify.mobile"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.mystify.mobile"
+        applicationId = "com.meowtify.mobile"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -45,6 +45,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

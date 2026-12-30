@@ -1,6 +1,6 @@
 /*
  * @name Chameleon
- * @author Mystify
+ * @author Meowtify
  * @layout spotify
  * @about Every panel takes on the color of the cover.
  */
@@ -26,14 +26,14 @@
 }
 
 <script>
-const { theme, settings } = Mystify;
+const { theme, settings } = Meowtify;
 
 settings.define([
     { id: "strength", type: "number", label: "Strength of the color", min: 10, max: 80, step: 5, default: 45 },
 ]);
 
 function paint() {
-    const cover = Mystify.Player.data?.item?.color;
+    const cover = Meowtify.Player.data?.item?.color;
     if (!cover) return theme.reset();
     const most = settings.get("strength") / 100;
     const raised = theme.shade(cover, 0.2, most);
@@ -51,7 +51,7 @@ function paint() {
     });
 }
 
-Mystify.Player.addEventListener("colorchange", paint);
+Meowtify.Player.addEventListener("colorchange", paint);
 settings.onChange(paint);
 paint();
 </script>
