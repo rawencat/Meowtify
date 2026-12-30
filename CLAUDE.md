@@ -1,4 +1,4 @@
-# Mystify
+
 
 A native Spotify client in Rust, with its own interface and no web page inside. `LICENSE` and the
 `NOTICE.md` files name whose work it builds on; those lines have to stay.

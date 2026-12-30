@@ -800,6 +800,7 @@ private fun SpotifyNormalPlayer(
                     track = track,
                     positionMs = state.player.positionMs,
                     activeIndex = activeLyricIndex,
+                    isPlaying = state.player.isPlaying,
                     showTranslations = true,
                     cardColor = if (state.lyricsLiquidBg) Color.Transparent else lyricsCardColor,
                     isGlass = false,
@@ -908,10 +909,11 @@ private fun SpotifyNormalPlayer(
                         val nextMs = track.lyrics.getOrNull(realIdx + 1)?.timeMs ?: (line.timeMs + 4_000L)
                         WordByWordLyricText(
                             line = line,
-                            positionMs = state.player.positionMs,
+                            positionMs = if (realIdx == activeLyricIndex) state.player.positionMs else 0L,
                             nextLineMs = nextMs,
                             isActive = realIdx == activeLyricIndex,
                             isPast = realIdx < activeLyricIndex,
+                            isPlaying = state.player.isPlaying,
                             fontSize = 19.sp,
                             fontWeight = if (realIdx == activeLyricIndex) FontWeight.ExtraBold else FontWeight.Bold,
                             maxLines = 2,
@@ -1083,6 +1085,7 @@ private fun AppleMusic2026Player(
                                 track = track,
                                 positionMs = state.player.positionMs,
                                 activeIndex = activeLyricIndex,
+                                isPlaying = state.player.isPlaying,
                                 showTranslations = showTranslations,
                                 cardColor = Color.Transparent,
                                 isGlass = true,
@@ -1314,6 +1317,7 @@ private fun TidalNowPlayingPlayer(
                         track = track,
                         positionMs = state.player.positionMs,
                         activeIndex = activeLyricIndex,
+                        isPlaying = state.player.isPlaying,
                         showTranslations = true,
                         cardColor = if (state.lyricsLiquidBg) Color.Transparent else Color.Black.copy(alpha = 0.25f),
                         isGlass = true,
@@ -1541,6 +1545,7 @@ private fun FullLyricsPanel(
     track: Track,
     positionMs: Long,
     activeIndex: Int,
+    isPlaying: Boolean,
     showTranslations: Boolean,
     cardColor: Color,
     isGlass: Boolean,
@@ -1567,16 +1572,18 @@ private fun FullLyricsPanel(
                 Text("No synced lyrics available for this song.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
             }
         } else {
+            val isScrolling = listState.isScrollInProgress
             LazyColumn(
                 state = listState,
                 modifier = Modifier.padding(horizontal = if (isGlass) 4.dp else 18.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                itemsIndexed(track.lyrics) { index, line ->
+                itemsIndexed(track.lyrics, key = { idx, _ -> idx }) { index, line ->
                     val nextTime = track.lyrics.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 4_000L)
                     val isActive = index == activeIndex
                     val isPast = index < activeIndex
                     val distance = kotlin.math.abs(index - activeIndex)
+                    // Only compute gap indicator for the single active line
                     val isInstrumentalGap = enableSoloDots &&
                         isActive &&
                         (nextTime - line.timeMs >= 5_000L) &&
@@ -1588,38 +1595,47 @@ private fun FullLyricsPanel(
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
                         label = "lyricPop"
                     )
-                    // Optional cascade stagger delay on scroll transition
-                    val cascadeY by animateFloatAsState(
-                        targetValue = if (enableCascadeScroll) ((index - activeIndex).coerceIn(-3, 4) * 3f) else 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.82f,
-                            stiffness = (360f - (distance.coerceAtMost(4) * 55f))
-                        ),
-                        label = "lyricCascade"
-                    )
-                    val blurDp = if (enableDepthBlur && Build.VERSION.SDK_INT >= 31 && !isActive) {
-                        when (distance) {
-                            1 -> 0.dp
-                            2 -> 1.6.dp
-                            else -> 3.0.dp
-                        }
+                    // Only allocate cascade animation when enabled & close to focus
+                    val cascadeY = if (enableCascadeScroll && distance <= 5) {
+                        val anim by animateFloatAsState(
+                            targetValue = (index - activeIndex).coerceIn(-3, 4) * 3f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = (360f - (distance * 50f))),
+                            label = "lyricCascade"
+                        )
+                        anim
+                    } else 0f
+
+                    // Skip expensive RenderEffect blur while finger/fling scrolling to lock 60/120fps!
+                    val blurDp = if (enableDepthBlur && !isScrolling && Build.VERSION.SDK_INT >= 31 && !isActive && distance >= 2) {
+                        if (distance == 2) 1.3.dp else 2.2.dp
                     } else 0.dp
+
+                    val targetAlpha = when {
+                        isActive -> 1f
+                        distance == 1 -> if (isPast) 0.58f else 0.42f
+                        else -> if (isPast) 0.42f else 0.24f
+                    }
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .scale(lineScale)
-                            .graphicsLayer { translationY = cascadeY }
+                            .graphicsLayer {
+                                scaleX = lineScale
+                                scaleY = lineScale
+                                translationY = cascadeY
+                                alpha = targetAlpha
+                            }
                             .let { m -> if (blurDp > 0.dp) m.blur(blurDp) else m }
                             .clickable { onSeek(line.timeMs) }
-                            .alpha(if (isActive) 1f else if (isPast) 0.56f else 0.36f)
                     ) {
                         WordByWordLyricText(
                             line = line,
-                            positionMs = positionMs,
+                            // Pass live positionMs ONLY to the active line so other rows stay memoized!
+                            positionMs = if (isActive) positionMs else 0L,
                             nextLineMs = nextTime,
                             isActive = isActive,
                             isPast = isPast,
+                            isPlaying = isPlaying,
                             fontSize = if (isGlass) 31.sp else 26.sp,
                             fontWeight = FontWeight.ExtraBold,
                             enableLongNoteFx = enableLongNoteFx

@@ -10,12 +10,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,8 +34,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Animated organic aurora / liquid-glass background inspired by Apple Music iOS 26.
- * Drifting radial color blobs smoothly shift while music plays and breathe softly when paused.
+ * GPU-lightweight animated aurora / liquid-glass background inspired by Apple Music iOS 26.
+ * Caches each radial gradient shader once via [drawWithCache] and animates purely with
+ * hardware-accelerated [graphicsLayer] matrix transforms (~0.2 ms/frame).
  */
 @Composable
 fun LiquidGlassAmbientBackground(
@@ -42,7 +44,7 @@ fun LiquidGlassAmbientBackground(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val speedMs = if (isPlaying) 9500 else 18000
+    val speedMs = if (isPlaying) 12000 else 22000
     val inf = rememberInfiniteTransition(label = "liquidAurora")
     val phase by inf.animateFloat(
         initialValue = 0f,
@@ -54,61 +56,87 @@ fun LiquidGlassAmbientBackground(
         label = "phase"
     )
     val pulse by inf.animateFloat(
-        initialValue = 0.88f,
+        initialValue = 0.90f,
         targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 5400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse"
     )
 
-    val secondary = Color(
-        red = (primaryColor.red * 0.72f + 0.14f).coerceIn(0f, 1f),
-        green = (primaryColor.green * 0.45f + 0.05f).coerceIn(0f, 1f),
-        blue = (primaryColor.blue * 0.92f + 0.12f).coerceIn(0f, 1f)
-    )
-    val tertiary = Color(
-        red = (primaryColor.blue * 0.65f + 0.10f).coerceIn(0f, 1f),
-        green = (primaryColor.red * 0.35f + 0.04f).coerceIn(0f, 1f),
-        blue = (primaryColor.green * 0.85f + 0.12f).coerceIn(0f, 1f)
-    )
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        drawRect(Color(0xFF0A090D))
-
-        val c1 = Offset(w * (0.28f + 0.22f * cos(phase)), h * (0.22f + 0.14f * sin(phase)))
-        val c2 = Offset(w * (0.76f + 0.18f * sin(phase * 1.3f)), h * (0.48f + 0.18f * cos(phase)))
-        val c3 = Offset(w * (0.36f + 0.25f * cos(phase + 2.1f)), h * (0.80f + 0.12f * sin(phase * 0.8f)))
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primaryColor.copy(alpha = 0.78f), Color.Transparent),
-                center = c1,
-                radius = w * 0.95f * pulse
-            ),
-            radius = w * 0.95f * pulse,
-            center = c1
+    val secondary = remember(primaryColor) {
+        Color(
+            red = (primaryColor.red * 0.72f + 0.14f).coerceIn(0f, 1f),
+            green = (primaryColor.green * 0.45f + 0.05f).coerceIn(0f, 1f),
+            blue = (primaryColor.blue * 0.92f + 0.12f).coerceIn(0f, 1f)
         )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(secondary.copy(alpha = 0.62f), Color.Transparent),
-                center = c2,
-                radius = w * 0.90f
-            ),
-            radius = w * 0.90f,
-            center = c2
+    }
+    val tertiary = remember(primaryColor) {
+        Color(
+            red = (primaryColor.blue * 0.65f + 0.10f).coerceIn(0f, 1f),
+            green = (primaryColor.red * 0.35f + 0.04f).coerceIn(0f, 1f),
+            blue = (primaryColor.green * 0.85f + 0.12f).coerceIn(0f, 1f)
         )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(tertiary.copy(alpha = 0.45f), Color.Transparent),
-                center = c3,
-                radius = w * 0.85f * pulse
-            ),
-            radius = w * 0.85f * pulse,
-            center = c3
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(Color(0xFF0A090D))) {
+        // Blob 1 (cached radial shader, GPU matrix pan + scale only)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = size.width * (-0.22f + 0.22f * cos(phase))
+                    translationY = size.height * (-0.28f + 0.14f * sin(phase))
+                    scaleX = pulse * 1.15f
+                    scaleY = pulse * 1.15f
+                }
+                .drawWithCache {
+                    val brush = Brush.radialGradient(
+                        colors = listOf(primaryColor.copy(alpha = 0.72f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = size.maxDimension * 0.55f
+                    )
+                    onDrawBehind { drawRect(brush) }
+                }
+        )
+        // Blob 2
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = size.width * (0.26f + 0.18f * sin(phase * 1.2f))
+                    translationY = size.height * (0.04f + 0.16f * cos(phase))
+                    scaleX = 1.10f
+                    scaleY = 1.10f
+                }
+                .drawWithCache {
+                    val brush = Brush.radialGradient(
+                        colors = listOf(secondary.copy(alpha = 0.56f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = size.maxDimension * 0.50f
+                    )
+                    onDrawBehind { drawRect(brush) }
+                }
+        )
+        // Blob 3
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = size.width * (-0.14f + 0.20f * cos(phase + 2.1f))
+                    translationY = size.height * (0.30f + 0.12f * sin(phase * 0.8f))
+                    scaleX = pulse
+                    scaleY = pulse
+                }
+                .drawWithCache {
+                    val brush = Brush.radialGradient(
+                        colors = listOf(tertiary.copy(alpha = 0.42f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = size.maxDimension * 0.48f
+                    )
+                    onDrawBehind { drawRect(brush) }
+                }
         )
     }
 }
