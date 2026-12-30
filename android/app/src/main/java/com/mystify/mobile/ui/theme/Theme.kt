@@ -11,6 +11,11 @@ import com.mystify.mobile.data.UiStyle
 
 object MystifyColors {
     val Background = Color(0xFF121212)
+    val AppleBackground = Color(0xFF000000)
+    val AppleAccent = Color(0xFFFA2D48)
+    val AppleSurface = Color(0xFF1C1C1E)
+    val AppleGlass = Color(0x662C2C2E)
+    val AppleGlassBorder = Color(0x33FFFFFF)
     val BackgroundDeep = Color(0xFF0A0A0A)
     val Surface = Color(0xFF181818)
     val SurfaceElevated = Color(0xFF282828)
@@ -36,14 +41,21 @@ fun MystifyTheme(
     uiStyle: UiStyle = UiStyle.SPOTIFY,
     content: @Composable () -> Unit
 ) {
-    val accent = accentPreset.color
+    val isApple = uiStyle == UiStyle.APPLE_MUSIC
+    val accent = if (isApple && accentPreset == AccentPreset.SPOTIFY_GREEN) {
+        MystifyColors.AppleAccent
+    } else {
+        accentPreset.color
+    }
+    val bg = if (isApple) MystifyColors.AppleBackground else MystifyColors.Background
+    val surf = if (isApple) MystifyColors.AppleSurface else MystifyColors.Surface
     val colorScheme = darkColorScheme(
         primary = accent,
-        onPrimary = Color.Black,
+        onPrimary = if (isApple) Color.White else Color.Black,
         secondary = accent.copy(alpha = 0.85f),
-        background = MystifyColors.Background,
+        background = bg,
         onBackground = MystifyColors.TextPrimary,
-        surface = MystifyColors.Surface,
+        surface = surf,
         onSurface = MystifyColors.TextPrimary,
         surfaceVariant = MystifyColors.SurfaceElevated,
         onSurfaceVariant = MystifyColors.TextSecondary,

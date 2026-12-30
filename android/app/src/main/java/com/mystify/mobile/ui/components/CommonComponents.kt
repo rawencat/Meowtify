@@ -533,7 +533,7 @@ fun MiniPlayerBar(
     val accent = LocalAccentColor.current
     val isGlass = LocalUiStyle.current == UiStyle.APPLE_MUSIC
     val tintBg = if (isGlass) {
-        Color(track.artColorEnd).copy(alpha = 0.72f)
+        Color(0xCC242428)
     } else {
         Color(track.artColorEnd).copy(alpha = 0.95f)
     }
@@ -559,13 +559,13 @@ fun MiniPlayerBar(
                     offsetX += dragAmount
                 }
             }
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(if (isGlass) 18.dp else 10.dp))
+            .padding(horizontal = if (isGlass) 22.dp else 8.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(if (isGlass) 26.dp else 10.dp))
             .clickable { onOpenNowPlaying() },
-        shape = RoundedCornerShape(if (isGlass) 18.dp else 10.dp),
-        border = if (isGlass) BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)) else null,
+        shape = RoundedCornerShape(if (isGlass) 26.dp else 10.dp),
+        border = if (isGlass) BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)) else null,
         color = if (unavailable) MystifyColors.SurfaceElevated else tintBg,
-        tonalElevation = 4.dp
+        tonalElevation = if (isGlass) 10.dp else 4.dp
     ) {
         Column {
             Row(
@@ -637,6 +637,72 @@ fun BottomNavBar(
     onSelect: (AppTab) -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val isApple = LocalUiStyle.current == UiStyle.APPLE_MUSIC
+
+    if (isApple) {
+        // Apple Music iOS 26 floating Liquid Glass tab pill (Image 5)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = 22.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                color = Color(0xCC1E1E22),
+                shape = RoundedCornerShape(32.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                tonalElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppTab.entries.forEach { tab ->
+                        val selected = tab == selectedTab
+                        val icon = when (tab) {
+                            AppTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                            AppTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+                            AppTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+                            AppTab.DOWNLOADS -> if (selected) Icons.Filled.DownloadDone else Icons.Outlined.Download
+                        }
+                        val shortLabel = when (tab) {
+                            AppTab.LIBRARY -> "Library"
+                            else -> tab.label
+                        }
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable { onSelect(tab) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = shortLabel,
+                                tint = if (selected) accent else Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = shortLabel,
+                                color = if (selected) accent else Color.White.copy(alpha = 0.72f),
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -1,10 +1,12 @@
 package com.mystify.mobile.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,7 +30,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cached
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,6 +69,7 @@ import com.mystify.mobile.data.PageCache
 import com.mystify.mobile.data.UiStyle
 import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiStyle
 import com.mystify.mobile.ui.theme.MystifyColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -87,6 +93,13 @@ fun SettingsScreen(
     onSetEqPreset: (String) -> Unit,
     onSetEqEnabled: (Boolean) -> Unit = {},
     onSetEqBand: (Int, Float) -> Unit = { _, _ -> },
+    onSetPitch: (Float) -> Unit = {},
+    onSetSpeed: (Float) -> Unit = {},
+    onSetEffect: (Int) -> Unit = {},
+    onResetSpeedPitch: () -> Unit = {},
+    onPickWallpaper: (Uri) -> Unit = {},
+    onSetWallpaperDim: (Float) -> Unit = {},
+    onClearWallpaper: () -> Unit = {},
     onToggleGridView: () -> Unit,
     onStartSpotifyLogin: () -> Unit,
     onLogoutSpotify: () -> Unit,
@@ -95,12 +108,19 @@ fun SettingsScreen(
     onClearAllDownloads: () -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val isApple = LocalUiStyle.current == UiStyle.APPLE_MUSIC
     val cfg = state.downloadConfig
     val eq = state.player.eq
     val engineVersion = remember { MystifyNative.engineVersion() }
     val deviceId = remember { MystifyNative.deviceId().take(12) }
     var coverCacheMb by remember { mutableLongStateOf(0L) }
     var pageCacheKb by remember { mutableLongStateOf(0L) }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) onPickWallpaper(uri)
+    }
 
     LaunchedEffect(state.statusMessage) {
         withContext(Dispatchers.IO) {
@@ -112,13 +132,19 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MystifyColors.Background)
+            .background(
+                when {
+                    state.customWallpaperPath != null -> Color.Transparent
+                    isApple -> Color.Black
+                    else -> MystifyColors.Background
+                }
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
-            bottom = 140.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+            bottom = 160.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -128,7 +154,12 @@ fun SettingsScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MystifyColors.TextPrimary)
                 }
                 Spacer(Modifier.width(4.dp))
-                Text("Settings", color = MystifyColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Settings",
+                    color = MystifyColors.TextPrimary,
+                    fontSize = if (isApple) 28.sp else 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -181,7 +212,7 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance — Clean rounded cards (NOT full pill!) for Spotify Normal vs Apple Music 2026
+        // Appearance — UI Style + Custom Wallpaper + Accent
         item {
             SectionTitle("Appearance")
             SettingsCard {
@@ -196,7 +227,7 @@ fun SettingsScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onSelectUiStyle(style) },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (selected) accent.copy(alpha = 0.16f) else MystifyColors.SurfaceElevated,
+                            color = if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
                             border = BorderStroke(
                                 width = if (selected) 1.5.dp else 1.dp,
                                 color = if (selected) accent else Color.White.copy(alpha = 0.08f)
@@ -226,6 +257,56 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(16.dp))
+
+                // Custom Wallpaper Picker
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Image, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Custom Wallpaper", color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (state.customWallpaperPath != null) "Wallpaper active across app" else "Pick an image from your gallery as background",
+                    color = MystifyColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { wallpaperPicker.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)
+                    ) { Text(if (state.customWallpaperPath != null) "Change Image" else "Choose Wallpaper") }
+                    if (state.customWallpaperPath != null) {
+                        OutlinedButton(
+                            onClick = onClearWallpaper,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MystifyColors.Danger)
+                        ) { Text("Remove") }
+                    }
+                }
+                if (state.customWallpaperPath != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Darken", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(56.dp))
+                        Slider(
+                            value = state.wallpaperDim,
+                            onValueChange = onSetWallpaperDim,
+                            valueRange = 0.15f..0.9f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = accent,
+                                activeTrackColor = accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.weight(1f).height(26.dp)
+                        )
+                        Text("${(state.wallpaperDim * 100).toInt()}%", color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(36.dp))
+                    }
+                }
+
                 Spacer(Modifier.height(14.dp))
                 Text("Accent Theme", color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
@@ -237,7 +318,7 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onSelectAccent(preset) },
-                            color = if (selected) preset.color else MystifyColors.SurfaceElevated
+                            color = if (selected) preset.color else Color.White.copy(alpha = 0.08f)
                         ) {
                             Text(
                                 text = preset.label,
@@ -261,18 +342,125 @@ fun SettingsScreen(
             }
         }
 
+        // Custom Speed, Pitch & Audio Effects (Rust WSOLA DSP)
+        item {
+            SectionTitle("Speed, Pitch & Effects")
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Speed, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Custom Speed & Pitch", color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(
+                        text = "Reset",
+                        color = accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onResetSpeedPitch() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                // Quick mood presets
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        Triple("Normal", 0f to 1.0f, 0),
+                        Triple("Slowed", -2.5f to 0.85f, 7),
+                        Triple("Nightcore", 3.5f to 1.25f, 0)
+                    ).forEach { (label, pair, fx) ->
+                        val (p, sp) = pair
+                        val selected = kotlin.math.abs(eq.pitchSemitones - p) < 0.2f && kotlin.math.abs(eq.speed - sp) < 0.03f
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    onSetPitch(p)
+                                    onSetSpeed(sp)
+                                    onSetEffect(fx)
+                                },
+                            color = if (selected) accent else Color.White.copy(alpha = 0.08f)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else MystifyColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pitch", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(46.dp))
+                    Slider(
+                        value = eq.pitchSemitones,
+                        onValueChange = onSetPitch,
+                        valueRange = -12f..12f,
+                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.weight(1f).height(26.dp)
+                    )
+                    Text("%+.1f st".format(eq.pitchSemitones), color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Speed", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(46.dp))
+                    Slider(
+                        value = eq.speed,
+                        onValueChange = onSetSpeed,
+                        valueRange = 0.5f..2.0f,
+                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.weight(1f).height(26.dp)
+                    )
+                    Text("%.2fx".format(eq.speed), color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("DSP Effect", color = MystifyColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(6.dp))
+                EqConfig.EFFECT_LABELS.chunked(4).forEach { rowFx ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rowFx.forEach { name ->
+                            val idx = EqConfig.EFFECT_LABELS.indexOf(name)
+                            val selected = eq.effectIndex == idx
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetEffect(idx) },
+                                color = if (selected) accent else Color.White.copy(alpha = 0.08f)
+                            ) {
+                                Text(
+                                    text = name,
+                                    color = if (selected) Color.White else MystifyColors.TextPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Real 6-Band Equalizer wired to mystify-player DSP
         item {
             SectionTitle("Equalizer (Live Rust DSP)")
             SettingsCard {
-                SettingsToggleRow(
-                    title = "Enable Equalizer",
-                    subtitle = "Active preset: ${eq.preset}",
-                    checked = eq.enabled,
-                    accent = accent,
-                    onChange = onSetEqEnabled
-                )
-                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("6-Band EQ", color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = eq.enabled,
+                        onCheckedChange = onSetEqEnabled,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = accent)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 val presetKeys = EqConfig.PRESETS.keys.toList()
                 presetKeys.chunked(3).forEach { rowPresets ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -283,11 +471,11 @@ fun SettingsScreen(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onSetEqPreset(preset) },
-                                color = if (selected) accent else MystifyColors.SurfaceElevated
+                                color = if (selected) accent else Color.White.copy(alpha = 0.08f)
                             ) {
                                 Text(
                                     text = preset,
-                                    color = if (selected) Color.Black else MystifyColors.TextPrimary,
+                                    color = if (selected) Color.White else MystifyColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -310,7 +498,7 @@ fun SettingsScreen(
                             colors = SliderDefaults.colors(
                                 thumbColor = accent,
                                 activeTrackColor = accent,
-                                inactiveTrackColor = MystifyColors.SurfaceHighlight
+                                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
                             ),
                             modifier = Modifier.weight(1f).height(26.dp)
                         )
@@ -387,11 +575,11 @@ fun SettingsScreen(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onUpdateConfig { it.copy(storageLimitMb = limitMb) } },
-                                color = if (selected) accent else MystifyColors.SurfaceElevated
+                                color = if (selected) accent else Color.White.copy(alpha = 0.08f)
                             ) {
                                 Text(
                                     text = text,
-                                    color = if (selected) Color.Black else MystifyColors.TextPrimary,
+                                    color = if (selected) Color.White else MystifyColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -461,12 +649,25 @@ fun SettingsScreen(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text = text, color = MystifyColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    Text(
+        text = text.uppercase(),
+        color = MystifyColors.TextSecondary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(start = 6.dp, top = 4.dp)
+    )
 }
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    Surface(color = MystifyColors.Surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+    val isApple = LocalUiStyle.current == UiStyle.APPLE_MUSIC
+    Surface(
+        color = if (isApple) Color(0x991C1C1E) else MystifyColors.Surface,
+        shape = RoundedCornerShape(if (isApple) 16.dp else 12.dp),
+        border = if (isApple) BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) else null,
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.padding(14.dp)) { content() }
     }
 }
@@ -478,6 +679,6 @@ private fun SettingsToggleRow(title: String, subtitle: String, checked: Boolean,
             Text(title, color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = MystifyColors.TextSecondary, fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = accent))
+        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = accent))
     }
 }

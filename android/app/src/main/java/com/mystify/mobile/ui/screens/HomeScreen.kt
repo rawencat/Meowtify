@@ -70,10 +70,12 @@ fun HomeScreen(
     onOpenProfileDrawer: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
+    val isApple = com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC
+    val hasWallpaper = state.customWallpaperPath != null
     val recentFour = androidx.compose.runtime.remember(state.collections, state.recentCollectionUris) {
         state.recentFourCollections
     }
-    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    val greeting = if (isApple) "Home" else when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Good morning"
         in 12..17 -> "Good afternoon"
         else -> "Good evening"
@@ -83,14 +85,14 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.22f),
-                        MystifyColors.Background,
-                        MystifyColors.Background
-                    ),
-                    endY = 520f
-                )
+                when {
+                    hasWallpaper -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                    isApple -> Brush.verticalGradient(listOf(Color(0xFF141418), Color.Black, Color.Black), endY = 600f)
+                    else -> Brush.verticalGradient(
+                        colors = listOf(accent.copy(alpha = 0.22f), MystifyColors.Background, MystifyColors.Background),
+                        endY = 520f
+                    )
+                }
             )
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
@@ -237,13 +239,16 @@ fun HomeScreen(
         // Offline storage summary card
         item {
             Spacer(Modifier.height(20.dp))
+            val isAppleCard = com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(if (isAppleCard) 16.dp else 12.dp))
                     .clickable { onGoToDownloads() },
-                color = MystifyColors.Surface
+                shape = RoundedCornerShape(if (isAppleCard) 16.dp else 12.dp),
+                border = if (isAppleCard) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)) else null,
+                color = if (isAppleCard) Color(0x991C1C1E) else MystifyColors.Surface
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -363,13 +368,16 @@ private fun QuickPickCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isAppleCard = com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC
     Surface(
         modifier = modifier
             .height(58.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(if (isAppleCard) 12.dp else 6.dp))
             .clickable { onClick() }
             .alpha(if (grayed) 0.55f else 1f),
-        color = MystifyColors.SurfaceElevated
+        shape = RoundedCornerShape(if (isAppleCard) 12.dp else 6.dp),
+        border = if (isAppleCard) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) else null,
+        color = if (isAppleCard) Color(0x991C1C1E) else MystifyColors.SurfaceElevated
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ArtworkBox(

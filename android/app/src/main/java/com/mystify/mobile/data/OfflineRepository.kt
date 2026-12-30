@@ -42,7 +42,9 @@ data class MystifyUiState(
     val friends: List<FriendActivityItem> = emptyList(),
     val chats: List<ChatThread> = emptyList(),
     val stats: ListeningStats = ListeningStats(),
-    val lastPlaybackDismissed: Boolean = false
+    val lastPlaybackDismissed: Boolean = false,
+    val customWallpaperPath: String? = null,
+    val wallpaperDim: Float = 0.52f
 ) {
     /** Top 4 recently opened playlists (falls back to first 4 library items). */
     val recentFourCollections: List<PlaylistCollection>
@@ -101,6 +103,7 @@ class OfflineRepository(private val context: Context) {
     private val statsFile = File(context.filesDir, "listening_stats.json")
     private val chatsFile = File(context.filesDir, "chats.json")
     private val eqFile = File(context.filesDir, "eq.json")
+    private val wallpaperFile = File(context.filesDir, "custom_wallpaper.jpg")
 
     private val _state = MutableStateFlow(MystifyUiState())
     val state: StateFlow<MystifyUiState> = _state.asStateFlow()
@@ -144,6 +147,8 @@ class OfflineRepository(private val context: Context) {
             pinnedStorageBytes = pinnedBytes,
             chats = savedChats,
             stats = buildStatsSnapshot(),
+            customWallpaperPath = wallpaperFile.takeIf { it.exists() }?.absolutePath,
+            wallpaperDim = loadWallpaperDim(),
             player = PlayerSnapshot(
                 currentTrackUri = savedLast?.first?.uri,
                 contextLabel = savedLast?.second ?: "Liked Songs",
@@ -928,6 +933,52 @@ class OfflineRepository(private val context: Context) {
         updateEq(_state.value.player.eq.copy(enabled = true, preset = "Custom", gains = gains))
     }
 
+    fun setPitchSemitones(semitones: Float) {
+        val clamped = semitones.coerceIn(-12f, 12f)
+        updateEq(_state.value.player.eq.copy(pitchSemitones = clamped))
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        // Map speed smoothly onto pitch for instant tape-style nightcore/slowed feel when combined
+        updateEq(_state.value.player.eq.copy(speed = clamped))
+    }
+
+    fun setEqEffect(effectIndex: Int) {
+        updateEq(_state.value.player.eq.copy(effectIndex = effectIndex.coerceIn(0, 7)))
+    }
+
+    fun resetSpeedAndPitch() {
+        updateEq(_state.value.player.eq.copy(pitchSemitones = 0f, speed = 1.0f, effectIndex = 0))
+    }
+
+    fun setCustomWallpaper(uri: android.net.Uri) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { inp ->
+                    wallpaperFile.outputStream().use { out -> inp.copyTo(out) }
+                }
+                val tsPath = "${wallpaperFile.absolutePath}?t=${System.currentTimeMillis()}"
+                _state.update { it.copy(customWallpaperPath = tsPath, statusMessage = "Custom wallpaper applied") }
+            }.onFailure {
+                _state.update { it.copy(statusMessage = "Could not load wallpaper image") }
+            }
+        }
+    }
+
+    fun setWallpaperDim(dim: Float) {
+        val d = dim.coerceIn(0.15f, 0.9f)
+        _state.update { it.copy(wallpaperDim = d) }
+        saveUiPrefs()
+    }
+
+    fun clearCustomWallpaper() {
+        scope.launch(Dispatchers.IO) {
+            runCatching { wallpaperFile.delete() }
+            _state.update { it.copy(customWallpaperPath = null, statusMessage = "Wallpaper removed") }
+        }
+    }
+
     private fun updateEq(eq: EqConfig) {
         _state.update { it.copy(player = it.player.copy(eq = eq)) }
         scope.launch(Dispatchers.IO) {
@@ -939,15 +990,32 @@ class OfflineRepository(private val context: Context) {
     private fun applyNativeEq(eq: EqConfig) {
         val arr = JSONArray()
         eq.gains.forEach { arr.put(it.toDouble()) }
-        MystifyNative.setEqualizer(eq.enabled, arr.toString())
+        MystifyNative.configureDsp(eq.enabled, arr.toString(), eq.pitchSemitones, eq.effectIndex)
     }
 
     fun setUiStyle(style: UiStyle) {
         _state.update { it.copy(uiStyle = style) }
+        saveUiPrefs()
+    }
+
+    private fun saveUiPrefs() {
+        val s = _state.value
         scope.launch(Dispatchers.IO) {
-            runCatching { uiPrefsFile.writeText(JSONObject().put("ui_style", style.name).toString()) }
+            runCatching {
+                uiPrefsFile.writeText(
+                    JSONObject()
+                        .put("ui_style", s.uiStyle.name)
+                        .put("wallpaper_dim", s.wallpaperDim.toDouble())
+                        .toString()
+                )
+            }
         }
     }
+
+    private fun loadWallpaperDim(): Float = runCatching {
+        if (!uiPrefsFile.exists()) return 0.52f
+        JSONObject(uiPrefsFile.readText()).optDouble("wallpaper_dim", 0.52).toFloat().coerceIn(0.15f, 0.9f)
+    }.getOrDefault(0.52f)
 
     fun cycleSleepTimer() {
         val next = when (_state.value.player.sleepTimerMinutes) {
@@ -1234,7 +1302,7 @@ class OfflineRepository(private val context: Context) {
             )
             _state.update { s -> s.copy(tracks = s.tracks + (uri to track)) }
             withContext(Dispatchers.Main) {
-                playTrack(uri, contextLabel = "AI DJ • Gemini")
+                playTrack(uri, contextLabel = "Search")
             }
         }
     }
@@ -1360,6 +1428,9 @@ class OfflineRepository(private val context: Context) {
                 .put("enabled", eq.enabled)
                 .put("preset", eq.preset)
                 .put("gains", arr)
+                .put("pitch", eq.pitchSemitones.toDouble())
+                .put("speed", eq.speed.toDouble())
+                .put("effect", eq.effectIndex)
             eqFile.writeText(obj.toString())
         }
     }
@@ -1375,7 +1446,10 @@ class OfflineRepository(private val context: Context) {
             EqConfig(
                 enabled = obj.optBoolean("enabled", true),
                 preset = obj.optString("preset", "Balanced"),
-                gains = gains
+                gains = gains,
+                pitchSemitones = obj.optDouble("pitch", 0.0).toFloat(),
+                speed = obj.optDouble("speed", 1.0).toFloat(),
+                effectIndex = obj.optInt("effect", 0)
             )
         }.getOrDefault(EqConfig())
     }

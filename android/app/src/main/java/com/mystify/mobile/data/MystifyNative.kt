@@ -67,6 +67,7 @@ object MystifyNative {
     private external fun nativeCycleRepeat()
     private external fun nativeSetVolume(volume: Float)
     private external fun nativeSetEqualizer(enabled: Boolean, gainsJson: String)
+    private external fun nativeConfigureDsp(enabled: Boolean, gainsJson: String, pitchSemitones: Float, effectIndex: Int)
     private external fun nativePlayerSnapshot(): String
 
     fun initAndroidContext(context: Context) {
@@ -215,6 +216,10 @@ object MystifyNative {
 
     fun setEqualizer(enabled: Boolean, gainsJson: String) {
         if (isLoaded) runCatching { nativeSetEqualizer(enabled, gainsJson) }
+    }
+
+    fun configureDsp(enabled: Boolean, gainsJson: String, pitchSemitones: Float, effectIndex: Int) {
+        if (isLoaded) runCatching { nativeConfigureDsp(enabled, gainsJson, pitchSemitones, effectIndex) }
     }
 
     fun playerSnapshot(): String =

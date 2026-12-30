@@ -1,5 +1,7 @@
 package com.mystify.mobile
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +16,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,16 +34,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.mystify.mobile.data.AppTab
 import com.mystify.mobile.data.EqConfig
 import com.mystify.mobile.data.LibrarySort
 import com.mystify.mobile.data.OfflineRepository
+import com.mystify.mobile.data.UiStyle
 import com.mystify.mobile.ui.components.BottomNavBar
 import com.mystify.mobile.ui.components.MiniPlayerBar
 import com.mystify.mobile.ui.screens.DownloadsScreen
 import com.mystify.mobile.ui.screens.FirstSetupLoginModal
-import com.mystify.mobile.ui.screens.GeminiDjScreen
 import com.mystify.mobile.ui.screens.HomeScreen
 import com.mystify.mobile.ui.screens.LibraryScreen
 import com.mystify.mobile.ui.screens.ListeningStatsScreen
@@ -51,6 +56,8 @@ import com.mystify.mobile.ui.screens.SearchScreen
 import com.mystify.mobile.ui.screens.SettingsScreen
 import com.mystify.mobile.ui.theme.MystifyColors
 import com.mystify.mobile.ui.theme.MystifyTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: OfflineRepository
@@ -88,10 +95,20 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
     var showSettings by remember { mutableStateOf(false) }
     var showProfileDrawer by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
-    var showGeminiDj by remember { mutableStateOf(false) }
     var loginModalDismissed by remember { mutableStateOf(false) }
     var forceShowLoginModal by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Async decode custom wallpaper image so Main thread stays 100% responsive
+    var wallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(state.customWallpaperPath) {
+        val rawPath = state.customWallpaperPath?.substringBefore("?")
+        wallpaperBitmap = if (rawPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(rawPath) }.getOrNull()
+            }
+        } else null
+    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
@@ -99,14 +116,13 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
         repository.clearStatusMessage()
     }
 
-    // Back navigation stack: NowPlaying -> Drawer -> Gemini DJ -> Stats -> Settings -> Playlist -> Home -> Exit
+    // Back navigation stack: NowPlaying -> Drawer -> Stats -> Settings -> Playlist -> Home -> Exit
     BackHandler(
-        enabled = showNowPlaying || showProfileDrawer || showGeminiDj || showStats || showSettings || openCollectionUri != null || selectedTab != AppTab.HOME
+        enabled = showNowPlaying || showProfileDrawer || showStats || showSettings || openCollectionUri != null || selectedTab != AppTab.HOME
     ) {
         when {
             showNowPlaying -> showNowPlaying = false
             showProfileDrawer -> showProfileDrawer = false
-            showGeminiDj -> showGeminiDj = false
             showStats -> showStats = false
             showSettings -> showSettings = false
             openCollectionUri != null -> openCollectionUri = null
@@ -126,29 +142,30 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
     }
 
     val eqPresetList = remember { EqConfig.PRESETS.keys.toList() }
+    val isApple = state.uiStyle == UiStyle.APPLE_MUSIC
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MystifyColors.Background)
+            .background(if (isApple) MystifyColors.AppleBackground else MystifyColors.Background)
     ) {
+        // Global Custom Wallpaper backdrop with adjustable darkening overlay
+        wallpaperBitmap?.let { bmp ->
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = state.wallpaperDim))
+            )
+        }
+
         // Main content area
         when {
-            showGeminiDj -> GeminiDjScreen(
-                state = state,
-                onBack = { showGeminiDj = false },
-                onPlayCollectionByTitle = { title ->
-                    val col = state.collections.find { it.title.equals(title, ignoreCase = true) }
-                        ?: state.collections.firstOrNull()
-                    if (col != null) {
-                        showGeminiDj = false
-                        openPlaylist(col.uri)
-                    }
-                },
-                onCreateSpotifyPlaylist = { name, uris -> repository.createSpotifyPlaylist(name, uris) },
-                onPlaySearchQuery = { q -> repository.playFirstSearchMatch(q) }
-            )
-
             showStats -> ListeningStatsScreen(
                 stats = state.stats,
                 onBack = { showStats = false }
@@ -163,6 +180,13 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                 onSetEqPreset = { repository.setEqPreset(it) },
                 onSetEqEnabled = { repository.setEqEnabled(it) },
                 onSetEqBand = { idx, gain -> repository.setEqBand(idx, gain) },
+                onSetPitch = { repository.setPitchSemitones(it) },
+                onSetSpeed = { repository.setPlaybackSpeed(it) },
+                onSetEffect = { repository.setEqEffect(it) },
+                onResetSpeedPitch = { repository.resetSpeedAndPitch() },
+                onPickWallpaper = { repository.setCustomWallpaper(it) },
+                onSetWallpaperDim = { repository.setWallpaperDim(it) },
+                onClearWallpaper = { repository.clearCustomWallpaper() },
                 onToggleGridView = { repository.toggleLibraryGridView() },
                 onStartSpotifyLogin = {
                     showSettings = false
@@ -245,8 +269,7 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                     onToggleGridView = { repository.toggleLibraryGridView() },
                     onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
                     onOpenSettings = { showSettings = true },
-                    onOpenProfileDrawer = { showProfileDrawer = true },
-                    onOpenGeminiDj = { showGeminiDj = true }
+                    onOpenProfileDrawer = { showProfileDrawer = true }
                 )
 
                 AppTab.DOWNLOADS -> DownloadsScreen(
@@ -302,7 +325,7 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 128.dp)
+                .padding(bottom = 140.dp)
         )
 
         // Profile Side Drawer (Image 1: PFP, Stats, Friends, Messages/Chats)
@@ -362,7 +385,11 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                         val idx = eqPresetList.indexOf(state.player.eq.preset)
                         repository.setEqPreset(eqPresetList[(idx + 1) % eqPresetList.size])
                     },
-                    onCycleSleepTimer = { repository.cycleSleepTimer() }
+                    onCycleSleepTimer = { repository.cycleSleepTimer() },
+                    onSetPitch = { repository.setPitchSemitones(it) },
+                    onSetSpeed = { repository.setPlaybackSpeed(it) },
+                    onSetEffect = { repository.setEqEffect(it) },
+                    onResetSpeedPitch = { repository.resetSpeedAndPitch() }
                 )
             }
         }

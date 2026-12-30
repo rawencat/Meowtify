@@ -186,10 +186,17 @@ data class EqConfig(
     val enabled: Boolean = true,
     val preset: String = "Balanced",
     /** 6 bands: 60, 150, 400, 1000, 2400, 15000 Hz, range -6..+6 dB */
-    val gains: List<Float> = listOf(0f, 0f, 0f, 0f, 0f, 0f)
+    val gains: List<Float> = listOf(0f, 0f, 0f, 0f, 0f, 0f),
+    /** Real-time WSOLA pitch shift in semitones (-12..+12). */
+    val pitchSemitones: Float = 0f,
+    /** Display/playback speed factor (0.5x..2.0x). */
+    val speed: Float = 1.0f,
+    /** Rust EqEffect index: 0=None, 1=Underwater, 2=Wave, 3=LoFi, 4=Telephone, 5=Echo, 6=Chorus, 7=Reverb */
+    val effectIndex: Int = 0
 ) {
     companion object {
         val BAND_LABELS = listOf("60", "150", "400", "1K", "2.4K", "15K")
+        val EFFECT_LABELS = listOf("Off", "Underwater", "Wave", "Lo-Fi", "Phone", "Echo", "Chorus", "Reverb")
         val PRESETS: Map<String, List<Float>> = mapOf(
             "Balanced" to listOf(0f, 0f, 0f, 0f, 0f, 0f),
             "Bass Boost" to listOf(5.5f, 4.0f, 1.5f, 0f, 0.5f, 1.0f),

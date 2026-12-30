@@ -17,7 +17,7 @@ use mystify_core::lyrics;
 use mystify_core::spclient::{self, AudioQuality};
 use mystify_core::user_data;
 use mystify_core::{ApiClient, AudioCache, AuthSession, Pathfinder, SpClient};
-use mystify_player::{Player, PlayerCommand, EQ_BANDS, EQ_MAX_DB};
+use mystify_player::{EqConfig, EqEffect, Player, PlayerCommand, BASIC, EQ_BANDS, EQ_MAX_DB};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
@@ -1067,6 +1067,50 @@ pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeLoadCa
         }
     });
     string_to_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeConfigureDsp(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    enabled: u8,
+    gains_json: *mut c_void,
+    pitch_semitones: c_float,
+    effect_index: c_int,
+) {
+    let Some(p) = current_player() else {
+        return;
+    };
+    let raw = jstring_to_string(env, gains_json);
+    let parsed: Vec<f32> = serde_json::from_str(&raw).unwrap_or_default();
+    let mut gains12 = [0.0f32; 12];
+    if parsed.len() == 12 {
+        for (i, v) in parsed.iter().enumerate() {
+            gains12[i] = v.clamp(-EQ_MAX_DB, EQ_MAX_DB);
+        }
+    } else {
+        for (i, band_idx) in BASIC.into_iter().enumerate() {
+            if let Some(v) = parsed.get(i) {
+                gains12[band_idx] = v.clamp(-EQ_MAX_DB, EQ_MAX_DB);
+            }
+        }
+    }
+    let cfg = EqConfig {
+        enabled: enabled != 0,
+        gains: gains12,
+        preamp: Some(0.0),
+        effect: EqEffect::from_index(effect_index.max(0) as usize),
+        pitch_semitones: pitch_semitones.clamp(-12.0, 12.0),
+        pitch_current_only: false,
+    };
+    p.equalizer().configure(cfg);
+    log_android(
+        4,
+        &format!(
+            "DSP configured enabled={} pitch={} effect={:?}",
+            cfg.enabled, cfg.pitch_semitones, cfg.effect
+        ),
+    );
 }
 
 #[no_mangle]

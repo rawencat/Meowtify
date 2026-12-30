@@ -84,14 +84,21 @@ fun PlaylistDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        headerTint.copy(alpha = 0.55f),
-                        MystifyColors.Background,
-                        MystifyColors.Background
-                    ),
-                    endY = 900f
-                )
+                if (state.customWallpaperPath != null) {
+                    Brush.verticalGradient(
+                        colors = listOf(headerTint.copy(alpha = 0.42f), Color.Transparent),
+                        endY = 700f
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            headerTint.copy(alpha = 0.55f),
+                            if (com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC) Color.Black else MystifyColors.Background,
+                            if (com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC) Color.Black else MystifyColors.Background
+                        ),
+                        endY = 900f
+                    )
+                }
             )
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
