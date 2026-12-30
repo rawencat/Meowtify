@@ -610,7 +610,8 @@ impl Desk {
             let w = track.width() * bar;
             if w > 0.5 {
                 let fill = rect(track.left(), track.top(), w.max(4.), track.height());
-                ui.painter().fill(fill, Corner::Capsule, SPOTIFY_GREEN.fade(if canceling { 0.45 } else { 1. }));
+                let base = if css::tidal() || css::apple_music() { accent_color() } else { SPOTIFY_GREEN };
+                ui.painter().fill(fill, Corner::Capsule, base.fade(if canceling { 0.45 } else { 1. }));
             }
         });
         shift

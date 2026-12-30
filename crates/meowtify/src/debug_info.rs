@@ -466,7 +466,9 @@ fn core_text(
     line("Audio", audio_line);
     let skin = match extra.skin.unwrap_or_default() {
         Skin::Glass => "Liquid Glass",
-        Skin::Spotify => "Meowtify",
+        Skin::Spotify => "Spotify",
+        Skin::Tidal => "TIDAL",
+        Skin::AppleMusic => "Apple Music",
     };
     line("Interface", format!("{skin}, theme {}", theme_label(extra)));
     line("Extensions", format!("{} enabled", extra.extensions.len()));

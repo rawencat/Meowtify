@@ -37,7 +37,8 @@ fn slab(id: &str, a: Rect) -> Panel {
 }
 fn face(ui: &mut Ui, a: Rect, radius: f32, has_bg: bool) {
     let mut p = ui.painter();
-    p.fill(a, radius, panel_color().fade(if has_bg { 0.7 } else { 1. }));
+    let color = if css::tidal() { Color::hex(0x080809) } else { panel_color() };
+    p.fill(a, radius, color.fade(if has_bg { 0.7 } else { 1. }));
     outline(&mut p, a, radius, 1.);
 }
 

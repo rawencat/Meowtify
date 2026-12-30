@@ -439,15 +439,22 @@ impl ArtworkQuality {
         }
     }
 }
-/// The two versions of the interface.
+/// Built-in interface layouts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Skin {
     #[default]
     Glass,
     Spotify,
+    Tidal,
+    AppleMusic,
 }
 impl Skin {
-    pub const ALL: [(Self, &'static str); 2] = [(Self::Spotify, "Meowtify"), (Self::Glass, "Liquid Glass")];
+    pub const ALL: [(Self, &'static str); 4] = [
+        (Self::Spotify, "Spotify"),
+        (Self::Tidal, "TIDAL"),
+        (Self::AppleMusic, "Apple Music"),
+        (Self::Glass, "Liquid Glass"),
+    ];
 }
 /// How the line that is being sung lights up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1053,6 +1060,9 @@ pub struct Extras {
     /// Extract a readable accent color automatically from the currently playing cover art.
     #[serde(default)]
     pub dynamic_accent: bool,
+    /// When enabled, Apple Music theme tints its backdrop from the playing track's artwork; otherwise uses pure black.
+    #[serde(default)]
+    pub apple_artwork_tint: bool,
     /// Optional custom blur radius (in points, 0..=64) for Liquid Glass panels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glass_blur: Option<f32>,

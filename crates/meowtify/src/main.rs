@@ -703,7 +703,7 @@ impl App for Meowtify {
     fn zoom(&self) -> f32 {
         if self.mini.active() { return 1.; }
         // Spotify's 100 % is about a step smaller than the glass layout's usual size.
-        let usual = if self.skin() == Some(Skin::Spotify) { USUAL * 0.9 } else { USUAL };
+        let usual = if matches!(self.skin(), Some(Skin::Spotify | Skin::Tidal)) { USUAL * 0.92 } else { USUAL };
         usual
             * self.display.unwrap_or(1.)
             * self

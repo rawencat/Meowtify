@@ -59,6 +59,8 @@ impl Look {
         match skin {
             Skin::Glass => Self::default(),
             Skin::Spotify => Self { radius: 8., gap: 8., side: 320., row: 50., card: 155., space: 20., ..Self::default() },
+            Skin::Tidal => Self { blur: 0., tint: 0., radius: 0., gap: 1., side: 248., row: 54., card: 170., space: 16., ..Self::default() },
+            Skin::AppleMusic => Self { blur: 24., tint: 0.16, radius: 12., gap: 8., side: 248., row: 48., card: 166., space: 16., ..Self::default() },
         }
     }
     /// With the sizes that the theme sets.
@@ -703,7 +705,8 @@ pub fn download_ring(p: &mut Painter<'_>, center: Vec2, radius: f32, width: f32,
         (spin, tau * 0.24)
     };
     if sweep > 0.002 {
-        let color = SPOTIFY_GREEN.fade(if canceling { 0.45 } else { 1. });
+        let base = if css::tidal() || css::apple_music() { accent_color() } else { SPOTIFY_GREEN };
+        let color = base.fade(if canceling { 0.45 } else { 1. });
         p.arc(center, radius, width, start, sweep, color.lerp(Color::WHITE, 0.12), color);
     }
 }

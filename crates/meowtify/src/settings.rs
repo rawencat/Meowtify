@@ -668,6 +668,14 @@ impl Desk {
                 this.background_settings(ui);
                 ui.space(4.);
                 this.zoom_level(ui);
+                if css::apple_music() {
+                    if this.setting_switch(ui, tr("Tint Apple Music from artwork"), this.extra.apple_artwork_tint) {
+                        this.extra.apple_artwork_tint ^= true;
+                        this.save();
+                        ui.ctx.request_repaint();
+                    }
+                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for pure black surfaces."));
+                }
                 // The bar of the other version always reaches over the whole window.
                 if !css::spotify() && this.setting_switch(ui, tr("Player bar across the whole window"), this.extra.wide_bar) {
                     this.extra.wide_bar ^= true;
@@ -739,7 +747,8 @@ impl Desk {
                     ui,
                     match this.extra.graphics {
                         Graphics::Off => tr("Solid panels and reduced motion. No glass effects."),
-                        _ if css::spotify() => tr("Switch to Liquid Glass to see reflections. The Meowtify layout stays flat."),
+                        _ if css::tidal() => tr("TIDAL stays flat pure black. Switch to Apple Music or Liquid Glass for blur."),
+                _ if css::spotify() => tr("Switch to Apple Music or Liquid Glass to see reflections."),
                         _ if this.extra.eco => tr("Energy saver overrides glass quality while it is on."),
                         Graphics::Maximum => tr("Full reflections, refraction and soft glass shadows."),
                         Graphics::Medium => tr("Lighter reflections and blur without glass shadows."),

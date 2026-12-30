@@ -206,13 +206,83 @@ impl CustomTheme {
             ..Default::default()
         }
     }
+    /// Pure-black high-contrast monochrome theme inspired by TIDAL desktop.
+    fn tidal() -> Self {
+        let gray = |hex| Some(Color::hex(hex));
+        let (white, clear) = (Some(Color::hex(0xffffff)), Some(Color::TRANSPARENT));
+        Self {
+            bg_top: gray(0x000000),
+            bg_bottom: gray(0x000000),
+            bg_glow: clear,
+            accent: white,
+            text: gray(0xffffff),
+            muted: gray(0x9b9ba0),
+            faint: gray(0x6e6e73),
+            ink: gray(0x000000),
+            button_bg: gray(0x1c1c1e),
+            button_hover_bg: gray(0x2c2c30),
+            button_border: clear,
+            button_active_bg: gray(0xffffff),
+            button_active_color: gray(0x000000),
+            play_bg: white,
+            play_color: gray(0x000000),
+            icon_hover_bg: Some(Color::white(0.08)),
+            surface_bg: gray(0x141416),
+            surface_border: Some(Color::white(0.07)),
+            panel: gray(0x080809),
+            panel_border: Some(Color::white(0.08)),
+            raised: gray(0x1a1a1d),
+            hover: gray(0x26262a),
+            popup: gray(0x18181b),
+            panel_radius: Some(0.),
+            card_radius: Some(4.),
+            button_radius: Some(6.),
+            cover_radius: Some(4.),
+            ..Default::default()
+        }
+    }
+    /// Apple Music desktop theme: pure black by default, or artwork-tinted when enabled in Settings.
+    fn apple_music() -> Self {
+        let gray = |hex| Some(Color::hex(hex));
+        let coral = Some(Color::hex(0xfa2d48));
+        Self {
+            bg_top: gray(0x0e0e10),
+            bg_bottom: gray(0x000000),
+            bg_glow: Some(Color::TRANSPARENT),
+            accent: coral,
+            text: gray(0xf5f5f7),
+            muted: gray(0xa1a1a6),
+            faint: gray(0x76767c),
+            ink: gray(0x0e0e10),
+            button_bg: Some(Color::white(0.10)),
+            button_hover_bg: Some(Color::white(0.16)),
+            button_border: Some(Color::white(0.08)),
+            button_active_bg: gray(0xf0f0f4),
+            button_active_color: gray(0x111114),
+            play_bg: gray(0xf0f0f4),
+            play_color: gray(0x111114),
+            icon_hover_bg: Some(Color::white(0.08)),
+            surface_bg: Some(Color::hex(0x17171a).fade(0.72)),
+            surface_border: Some(Color::white(0.08)),
+            panel: Some(Color::hex(0x0d0d0f).fade(0.78)),
+            panel_border: Some(Color::white(0.08)),
+            raised: gray(0x1d1d21),
+            hover: gray(0x2a2a30),
+            popup: gray(0x1f1f24),
+            panel_radius: Some(12.),
+            card_radius: Some(10.),
+            button_radius: Some(999.),
+            cover_radius: Some(10.),
+            ..Default::default()
+        }
+    }
     /// A theme that names only a few colors gets the others from them.
     pub fn completed(self, skin: Skin) -> Self {
         let ink = self.ink.or(self.bg_bottom);
         let shared = Self { ink, play_bg: self.accent, play_color: ink, ..Default::default() };
         let rest = match skin {
-            Skin::Glass => shared,
-            Skin::Spotify => Self {
+            Skin::Glass | Skin::AppleMusic => shared,
+            Skin::Spotify | Skin::Tidal => Self {
                 button_bg: self.raised,
                 button_hover_bg: self.hover,
                 button_active_bg: self.text,
@@ -272,8 +342,11 @@ pub fn active() -> CustomTheme {
 pub fn set_active(theme: CustomTheme) {
     OWN.set(theme);
     let mut theme = ADDED.get().over(theme).over(BASE.get().colors(SKIN.get()));
-    if spotify() {
-        theme = theme.over(CustomTheme::spotify())
+    match SKIN.get() {
+        Skin::Spotify => theme = theme.over(CustomTheme::spotify()),
+        Skin::Tidal => theme = theme.over(CustomTheme::tidal()),
+        Skin::AppleMusic => theme = theme.over(CustomTheme::apple_music()),
+        Skin::Glass => (),
     }
     if let Some(accent) = DYNAMIC_ACCENT.get() {
         theme.accent = Some(accent);
@@ -287,9 +360,19 @@ pub fn light() -> bool {
     LIGHT.get()
 }
 
-/// Whether the Spotify version of the interface is drawn.
+/// Whether a flat panel layout (Spotify or TIDAL) is active.
 pub fn spotify() -> bool {
-    SKIN.get() == Skin::Spotify
+    matches!(SKIN.get(), Skin::Spotify | Skin::Tidal)
+}
+
+/// Whether the TIDAL layout skin is active.
+pub fn tidal() -> bool {
+    SKIN.get() == Skin::Tidal
+}
+
+/// Whether the Apple Music layout skin is active.
+pub fn apple_music() -> bool {
+    SKIN.get() == Skin::AppleMusic
 }
 
 /// Whether the blurred cover is behind the panels of the Meowtify layout.

@@ -483,6 +483,28 @@ impl Desk {
                 {
                     self.backdrop(ctx, g);
                 }
+            } else if css::apple_music() && !themes::is_own(&self.extra.theme) {
+                let all = ctx.screen;
+                if self.extra.apple_artwork_tint {
+                    let base = self.cover_color(self.audio.now_playing.as_ref().map(|t| (&t.art, t.color)));
+                    let (h, s, _) = base.to_hsv();
+                    let top = Color::from_hsv(h, (s * 0.58).clamp(0.16, 0.52), 0.25);
+                    let bottom = Color::from_hsv(h, (s * 0.54).clamp(0.12, 0.44), 0.12);
+                    let glow = Color::from_hsv(h, (s * 0.65).clamp(0.20, 0.60), 0.36).fade(0.24);
+                    ctx.background().gradient(all, 0., top, bottom, vec2(0.15, 1.));
+                    if self.extra.graphics != Graphics::Off {
+                        ctx.background().image(
+                            Rect::from_center_size(vec2(all.width() * 0.62, all.height() * 0.22), vec2(all.width() * 1.45, all.height() * 1.3)),
+                            0.,
+                            g,
+                            UV,
+                            glow,
+                        );
+                    }
+                } else {
+                    // Pure black backdrop when artwork tint is disabled
+                    ctx.background().gradient(all, 0., Color::hex(0x0d0d0f), Color::hex(0x000000), vec2(0.25, 1.));
+                }
             } else if css::active().bg_bottom.is_some() && themes::is_own(&self.extra.theme) && self.extra.graphics == Graphics::Off {
                 let all = ctx.screen;
                 let theme = css::active();

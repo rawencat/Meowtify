@@ -82,13 +82,13 @@ impl Preset {
         };
         match skin {
             // White over glass takes on the color of the backdrop, so the surfaces stay as they are.
-            Skin::Glass => CustomTheme {
+            Skin::Glass | Skin::AppleMusic => CustomTheme {
                 bg_top: Some(Color::hex(self.panel).lerp(Color::hex(self.raised), 0.5)),
                 bg_bottom: c(self.base),
                 bg_glow: Some(Color::hex(self.accent).fade(0.2)),
                 ..shared
             },
-            Skin::Spotify => CustomTheme {
+            Skin::Spotify | Skin::Tidal => CustomTheme {
                 bg_top: c(self.base),
                 bg_bottom: c(self.base),
                 button_bg: c(self.raised),

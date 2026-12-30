@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "meowtify"
-version = "0.9.9"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "meowtify-android"
-version = "0.9.9"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "jni",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "meowtify-audio"
-version = "0.9.9"
+version = "1.0.0"
 dependencies = [
  "claxon",
  "cpal",
@@ -2000,7 +2000,7 @@ dependencies = [
 
 [[package]]
 name = "meowtify-core"
-version = "0.9.9"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2028,7 +2028,7 @@ dependencies = [
 
 [[package]]
 name = "meowtify-player"
-version = "0.9.9"
+version = "1.0.0"
 dependencies = [
  "meowtify-audio",
  "meowtify-core",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "meowtify-proto"
-version = "0.9.9"
+version = "1.0.0"
 
 [[package]]
 name = "mime"
