@@ -79,13 +79,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -161,8 +165,9 @@ fun ProfileAvatar(
 }
 
 /**
- * Renders a lyric line with progressive word-by-word highlight and smooth sweeping gradient.
- * Uses real syllable timings when available, falling back to smooth linear sweep across the line.
+ * Renders a lyric line with a silky sweeping horizontal gradient across words as they are sung.
+ * Measures actual text layout width so the gradient sweep tracks accurately across any screen size,
+ * and smoothly interpolates active syllable progress when word-by-word timestamps are present.
  */
 @Composable
 fun WordByWordLyricText(
@@ -179,9 +184,10 @@ fun WordByWordLyricText(
     if (!isActive) {
         Text(
             text = line.text,
-            color = if (isPast) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.34f),
+            color = if (isPast) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.30f),
             fontSize = fontSize,
             fontWeight = fontWeight,
+            lineHeight = fontSize * 1.24f,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = modifier
@@ -191,21 +197,24 @@ fun WordByWordLyricText(
 
     val lineEnd = (line.endMs ?: nextLineMs).coerceAtLeast(line.timeMs + 600L)
     val lineProgress = ((positionMs - line.timeMs).toFloat() / (lineEnd - line.timeMs).toFloat()).coerceIn(0f, 1f)
+    var measuredWidth by remember(line.text) { mutableFloatStateOf(0f) }
 
     if (line.syllables.isNotEmpty()) {
         val utf8 = line.text.toByteArray(Charsets.UTF_8)
+        // Compute continuous fractional fill across all syllables so even wrapped lines sweep smoothly
         val styled = buildAnnotatedString {
             line.syllables.forEachIndexed { idx, syl ->
                 val startByte = syl.startByte.coerceIn(0, utf8.size)
                 val endByte = (line.syllables.getOrNull(idx + 1)?.startByte ?: utf8.size).coerceIn(startByte, utf8.size)
                 val chunk = String(utf8, startByte, endByte - startByte, Charsets.UTF_8)
-                val sylEnd = syl.endMs ?: line.syllables.getOrNull(idx + 1)?.startMs ?: lineEnd
-                val color = when {
-                    positionMs >= sylEnd -> Color.White
-                    positionMs >= syl.startMs -> Color.White.copy(alpha = 0.92f)
-                    else -> Color.White.copy(alpha = 0.38f)
+                val sylEnd = (syl.endMs ?: line.syllables.getOrNull(idx + 1)?.startMs ?: lineEnd).coerceAtLeast(syl.startMs + 80L)
+                val sylFrac = ((positionMs - syl.startMs).toFloat() / (sylEnd - syl.startMs).toFloat()).coerceIn(0f, 1f)
+                val alpha = when {
+                    positionMs >= sylEnd -> 1.0f
+                    positionMs >= syl.startMs -> 0.34f + 0.66f * sylFrac
+                    else -> 0.30f
                 }
-                withStyle(SpanStyle(color = color)) {
+                withStyle(SpanStyle(color = Color.White.copy(alpha = alpha))) {
                     append(chunk)
                 }
             }
@@ -214,28 +223,42 @@ fun WordByWordLyricText(
             text = styled,
             fontSize = fontSize,
             fontWeight = fontWeight,
+            lineHeight = fontSize * 1.24f,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = modifier
         )
     } else {
-        val split = lineProgress.coerceIn(0.05f, 0.99f)
+        // Real measured sweeping gradient wave (pure white sung -> soft glowing feather -> translucent unsung)
+        val widthPx = measuredWidth.coerceAtLeast(180f)
+        val p = lineProgress.coerceIn(0f, 1f)
+        val feather = 0.16f
         val brush = Brush.linearGradient(
             colorStops = arrayOf(
                 0f to Color.White,
-                split to Color.White,
-                (split + 0.14f).coerceAtMost(1f) to Color.White.copy(alpha = 0.38f),
-                1f to Color.White.copy(alpha = 0.34f)
+                (p - 0.01f).coerceAtLeast(0f) to Color.White,
+                (p + feather * 0.45f).coerceIn(0.01f, 0.99f) to Color.White.copy(alpha = 0.72f),
+                (p + feather).coerceAtMost(1f) to Color.White.copy(alpha = 0.30f),
+                1f to Color.White.copy(alpha = 0.28f)
             ),
             start = Offset.Zero,
-            end = Offset(900f, 0f)
+            end = Offset(widthPx, 0f)
         )
         Text(
             text = line.text,
-            style = TextStyle(brush = brush, fontSize = fontSize, fontWeight = fontWeight),
+            color = Color.White,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            lineHeight = fontSize * 1.24f,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout -> measuredWidth = layout.size.width.toFloat() },
             modifier = modifier
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(brush = brush, blendMode = BlendMode.DstIn)
+                }
         )
     }
 }

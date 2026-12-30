@@ -5,6 +5,8 @@
 //! - Real decrypted audio download & offline pinning (`mystify-core::SpClient` + `AudioCache` + `OfflineManifest`)
 //! - Real playback engine (`mystify-player::Player` + `mystify-audio` via `cpal` on Android)
 
+mod connect;
+
 use mystify_core::actions::{self, PlaylistPosition, RootlistPosition};
 use mystify_core::canvas;
 use mystify_core::catalog::{
@@ -17,7 +19,7 @@ use mystify_core::lyrics;
 use mystify_core::spclient::{self, AudioQuality};
 use mystify_core::user_data;
 use mystify_core::{ApiClient, AudioCache, AuthSession, Pathfinder, SpClient};
-use mystify_player::{EqConfig, EqEffect, Player, PlayerCommand, BASIC, EQ_BANDS, EQ_MAX_DB};
+use mystify_player::{DspExtras, EqConfig, EqEffect, Player, PlayerCommand, BASIC, EQ_BANDS, EQ_MAX_DB};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
@@ -446,6 +448,7 @@ pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeLogout
     env: *mut JNIEnv,
     _class: *mut c_void,
 ) -> *mut c_void {
+    connect::disconnect();
     clear_session();
     let res = login::logout();
     let out = match res {
@@ -1070,6 +1073,62 @@ pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeLoadCa
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeConfigureDspV2(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    enabled: u8,
+    gains_json: *mut c_void,
+    pitch_semitones: c_float,
+    speed: c_float,
+    link_pitch_speed: u8,
+    effect_mask: c_int,
+    reverb_mix: c_float,
+    rotation_8d_secs: c_float,
+) {
+    let Some(p) = current_player() else {
+        return;
+    };
+    let raw = jstring_to_string(env, gains_json);
+    let parsed: Vec<f32> = serde_json::from_str(&raw).unwrap_or_default();
+    let mut gains12 = [0.0f32; 12];
+    if parsed.len() == 12 {
+        for (i, v) in parsed.iter().enumerate() {
+            gains12[i] = v.clamp(-EQ_MAX_DB, EQ_MAX_DB);
+        }
+    } else {
+        for (i, band_idx) in BASIC.into_iter().enumerate() {
+            if let Some(v) = parsed.get(i) {
+                gains12[band_idx] = v.clamp(-EQ_MAX_DB, EQ_MAX_DB);
+            }
+        }
+    }
+    let cfg = EqConfig {
+        enabled: enabled != 0,
+        gains: gains12,
+        preamp: Some(0.0),
+        effect: EqEffect::None,
+        pitch_semitones: pitch_semitones.clamp(-12.0, 12.0),
+        pitch_current_only: false,
+    };
+    let extras = DspExtras {
+        speed: speed.clamp(0.5, 2.0),
+        link_pitch_speed: link_pitch_speed != 0,
+        effect_mask: effect_mask.max(0) as u32,
+        reverb_mix: reverb_mix.clamp(0.0, 0.75),
+        rotation_8d_secs: rotation_8d_secs.clamp(4.0, 16.0),
+    };
+    p.equalizer().set_extras(extras);
+    p.equalizer().configure(cfg);
+    log_android(
+        4,
+        &format!(
+            "DSPv2 enabled={} speed={:.2}x link={} pitch={:+.1} mask=0x{:x} rev={:.2} 8d={:.1}s",
+            cfg.enabled, extras.speed, extras.link_pitch_speed, cfg.pitch_semitones, extras.effect_mask, extras.reverb_mix, extras.rotation_8d_secs
+        ),
+    );
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeConfigureDsp(
     env: *mut JNIEnv,
     _class: *mut c_void,
@@ -1289,6 +1348,39 @@ pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeTransf
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeReportPresenceV2(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    track_uri: *mut c_void,
+    context_uri: *mut c_void,
+    title: *mut c_void,
+    artist: *mut c_void,
+    album: *mut c_void,
+    art_url: *mut c_void,
+    duration_ms: c_longlong,
+    position_ms: c_longlong,
+    is_playing: u8,
+) -> u8 {
+    let Some(session) = current_session() else {
+        return 0;
+    };
+    let snap = connect::PresenceSnapshot {
+        track_uri: jstring_to_string(env, track_uri),
+        context_uri: jstring_to_string(env, context_uri),
+        title: jstring_to_string(env, title),
+        artist: jstring_to_string(env, artist),
+        album: jstring_to_string(env, album),
+        art_url: jstring_to_string(env, art_url),
+        duration_ms: duration_ms.max(0),
+        position_ms: position_ms.max(0),
+        is_playing: is_playing != 0,
+        volume: 1.0,
+    };
+    connect::publish(session, snap);
+    1
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeReportPresence(
     env: *mut JNIEnv,
     _class: *mut c_void,
@@ -1297,40 +1389,21 @@ pub unsafe extern "C" fn Java_com_mystify_mobile_data_MystifyNative_nativeReport
     position_ms: c_longlong,
     is_playing: u8,
 ) -> u8 {
-    let t_uri = jstring_to_string(env, track_uri);
-    let c_uri = jstring_to_string(env, context_uri);
     let Some(session) = current_session() else {
         return 0;
     };
-    let dev_id = user_data::stable_device_id();
-    let ok = rt().block_on(async {
-        let Ok(token) = session.token().await else {
-            return false;
-        };
-        let Ok(client) = mystify_core::proxy::client_builder().build() else {
-            return false;
-        };
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        // Publish live presence so Spotify Friend Activity & Discord Rich Presence update!
-        let payload = json!({
-            "timestamp": now_ms,
-            "context_uri": c_uri,
-            "track_uri": t_uri,
-            "position_ms": position_ms.max(0),
-            "is_playing": is_playing != 0,
-            "device_id": dev_id
-        });
-        let resp = client
-            .post("https://spclient.wg.spotify.com/presence2/publish/user/")
-            .bearer_auth(&token)
-            .header("Content-Type", "application/json")
-            .json(&payload)
-            .send()
-            .await;
-        resp.is_ok()
-    });
-    u8::from(ok)
+    let snap = connect::PresenceSnapshot {
+        track_uri: jstring_to_string(env, track_uri),
+        context_uri: jstring_to_string(env, context_uri),
+        title: String::new(),
+        artist: String::new(),
+        album: String::new(),
+        art_url: String::new(),
+        duration_ms: 0,
+        position_ms: position_ms.max(0),
+        is_playing: is_playing != 0,
+        volume: 1.0,
+    };
+    connect::publish(session, snap);
+    1
 }

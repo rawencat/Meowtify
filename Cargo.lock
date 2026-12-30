@@ -2024,14 +2024,17 @@ dependencies = [
 name = "mystify-android"
 version = "0.9.9"
 dependencies = [
+ "futures-util",
  "jni",
  "mystify-audio",
  "mystify-core",
  "mystify-player",
  "ndk-context",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

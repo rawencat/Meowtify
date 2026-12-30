@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -61,31 +62,46 @@ fun SearchScreen(
     onGoToDownloads: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var activeCategory by remember { mutableStateOf<BrowseCategory?>(null) }
     val env = LocalUiEnv.current
     val showExtras = env.showMystifyExtras || state.isOffline
 
     val categories = remember(showExtras) {
         buildList {
-            add(BrowseCategory("Night Drive", 0xFF1DB954, 0xFF0E4D2E, "night"))
-            add(BrowseCategory("Lo-Fi & Focus", 0xFF00B4D8, 0xFF023E8A, "lofi"))
-            add(BrowseCategory("Synthwave", 0xFF9B5DE5, 0xFF3C096C, "synth"))
-            add(BrowseCategory("After Hours", 0xFFFF6B6B, 0xFF591C21, "kairo"))
-            add(BrowseCategory("Local Vault", 0xFF6C757D, 0xFF212529, "local"))
-            if (showExtras) add(BrowseCategory("Downloaded", 0xFF48C6A9, 0xFF164A41, "downloaded"))
-            else add(BrowseCategory("Pop", 0xFFE91429, 0xFF581018, "a"))
+            add(BrowseCategory("Liked & Favorites", 0xFF1DB954, 0xFF0E4D2E, "__liked__"))
+            add(BrowseCategory("Recently Added", 0xFF00B4D8, 0xFF023E8A, "__recent__"))
+            add(BrowseCategory("Local Vault", 0xFF6C757D, 0xFF212529, "__local__"))
+            add(BrowseCategory("Explicit Hits", 0xFFFF6B6B, 0xFF591C21, "__explicit__"))
+            add(BrowseCategory("Top Tracks", 0xFF9B5DE5, 0xFF3C096C, "__top__"))
+            if (showExtras) add(BrowseCategory("Downloaded", 0xFF48C6A9, 0xFF164A41, "__downloaded__"))
+            else add(BrowseCategory("Long Sessions", 0xFFE91429, 0xFF581018, "__long__"))
         }
     }
 
-    val results = remember(query, state.tracks) {
+    val results = remember(query, activeCategory, state.tracks, state.stats.topTracks) {
         val q = query.trim().lowercase()
+        val list = state.tracks.values.toList()
         when {
-            q.isEmpty() -> emptyList()
-            q == "downloaded" -> state.tracks.values.filter { it.downloaded || it.isLocal }
-            else -> state.tracks.values.filter {
+            q.isNotEmpty() -> list.filter {
                 it.title.lowercase().contains(q) ||
                     it.artistNames.lowercase().contains(q) ||
                     it.albumName.lowercase().contains(q)
             }
+            activeCategory != null -> when (activeCategory?.query) {
+                "__liked__" -> list.filter { it.liked }.ifEmpty { list }
+                "__downloaded__" -> list.filter { it.downloaded || it.isLocal }
+                "__local__" -> list.filter { it.isLocal }
+                "__explicit__" -> list.filter { it.explicit }.ifEmpty { list }
+                "__long__" -> list.sortedByDescending { it.durationMs }.take(40)
+                "__recent__" -> list.reversed().take(40)
+                "__top__" -> {
+                    val topNames = state.stats.topTracks.map { it.first.lowercase() }.toSet()
+                    if (topNames.isNotEmpty()) list.filter { it.title.lowercase() in topNames }.ifEmpty { list.take(30) }
+                    else list.sortedByDescending { it.liked }.take(30)
+                }
+                else -> list
+            }
+            else -> emptyList()
         }
     }
 
@@ -110,7 +126,10 @@ fun SearchScreen(
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                        if (it.isNotBlank()) activeCategory = null
+                    },
                     placeholder = { Text(if (showExtras) "Songs, artists, or 'downloaded'" else "What do you want to listen to?") },
                     leadingIcon = {
                         Icon(Icons.Filled.Search, contentDescription = null, tint = Color.Black)
@@ -150,7 +169,7 @@ fun SearchScreen(
             }
         }
 
-        if (query.isBlank()) {
+        if (query.isBlank() && activeCategory == null) {
             item {
                 Text(
                     text = "Browse all",
@@ -184,7 +203,7 @@ fun SearchScreen(
                                                 )
                                             )
                                         )
-                                        .clickable { query = cat.query }
+                                        .clickable { activeCategory = cat }
                                         .padding(12.dp)
                                 ) {
                                     Text(
@@ -211,12 +230,28 @@ fun SearchScreen(
             }
         } else {
             item {
-                Text(
-                    text = if (results.isEmpty()) "No matching tracks" else "${results.size} results",
-                    color = MystifyColors.TextSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (activeCategory != null && query.isBlank()) {
+                        IconButton(onClick = { activeCategory = null }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MystifyColors.TextPrimary)
+                        }
+                        Text(
+                            text = "${activeCategory?.title} • ${results.size}",
+                            color = MystifyColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            text = if (results.isEmpty()) "No matching tracks" else "${results.size} results",
+                            color = MystifyColors.TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
             }
             items(results, key = { it.uri }) { track ->
                 TrackRow(

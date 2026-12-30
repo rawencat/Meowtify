@@ -192,21 +192,75 @@ data class AuthInfo(
     val sessionChecked: Boolean = false
 )
 
+data class DspPreset(
+    val id: String,
+    val label: String,
+    val speed: Float,
+    val pitchSemitones: Float,
+    val linkPitchSpeed: Boolean,
+    val addMask: Int,
+    val reverbMix: Float = 0.35f,
+    val rotation8dSecs: Float = 8.0f
+)
+
 data class EqConfig(
     val enabled: Boolean = true,
     val preset: String = "Balanced",
     /** 6 bands: 60, 150, 400, 1000, 2400, 15000 Hz, range -6..+6 dB */
     val gains: List<Float> = listOf(0f, 0f, 0f, 0f, 0f, 0f),
-    /** Real-time WSOLA pitch shift in semitones (-12..+12). */
+    /** Independent WSOLA pitch shift in semitones (-12..+12) when [linkPitchSpeed] is false. */
     val pitchSemitones: Float = 0f,
-    /** Display/playback speed factor (0.5x..2.0x). */
+    /** True varispeed playback factor (0.5x..2.0x) running in the background resampler. */
     val speed: Float = 1.0f,
-    /** Rust EqEffect index: 0=None, 1=Underwater, 2=Wave, 3=LoFi, 4=Telephone, 5=Echo, 6=Chorus, 7=Reverb */
+    /** When true, speed naturally shifts pitch (vinyl/tape resample — zero stutter!). */
+    val linkPitchSpeed: Boolean = true,
+    /** Combinable bitmask of FX_* flags (Reverb + 8D + Lo-Fi + Bass Boost etc. at once). */
+    val effectMask: Int = 0,
+    /** Wet mix for lush stereo Freeverb (0.0..0.75). Standard Slowed+Reverb = 0.35. */
+    val reverbMix: Float = 0.35f,
+    /** Full 360-degree pan rotation period for 8D Audio in seconds (4..16s). Standard = 8s. */
+    val rotation8dSecs: Float = 8.0f,
+    /** Legacy index kept for persisted json compatibility */
     val effectIndex: Int = 0
 ) {
+    fun hasEffect(flag: Int): Boolean = (effectMask and flag) != 0
+
     companion object {
+        const val FX_UNDERWATER = 1 shl 0
+        const val FX_WAVE = 1 shl 1
+        const val FX_LOFI = 1 shl 2
+        const val FX_PHONE = 1 shl 3
+        const val FX_ECHO = 1 shl 4
+        const val FX_CHORUS = 1 shl 5
+        const val FX_REVERB = 1 shl 6
+        const val FX_8D = 1 shl 7
+        const val FX_BASS_BOOST = 1 shl 8
+
         val BAND_LABELS = listOf("60", "150", "400", "1K", "2.4K", "15K")
+        val EFFECT_FLAGS = listOf(
+            FX_REVERB to "Reverb",
+            FX_8D to "8D Audio",
+            FX_BASS_BOOST to "Bass+",
+            FX_LOFI to "Lo-Fi",
+            FX_CHORUS to "Chorus",
+            FX_ECHO to "Echo",
+            FX_UNDERWATER to "Underwater",
+            FX_PHONE to "Phone"
+        )
         val EFFECT_LABELS = listOf("Off", "Underwater", "Wave", "Lo-Fi", "Phone", "Echo", "Chorus", "Reverb")
+
+        /** Industry-standard researched presets (speed, pitch, link mode, FX mask, reverb mix). */
+        val DSP_PRESETS: List<DspPreset> = listOf(
+            DspPreset("normal", "Normal", 1.00f, 0f, true, 0, 0f),
+            DspPreset("slowed_reverb", "Slowed+Rev", 0.85f, -2.8f, true, FX_REVERB or FX_BASS_BOOST, 0.35f),
+            DspPreset("nightcore", "Nightcore", 1.25f, 3.9f, true, FX_REVERB, 0.12f),
+            DspPreset("sped_up", "Sped Up", 1.20f, 0f, false, 0, 0f),
+            DspPreset("daycore", "Daycore", 0.80f, -3.9f, true, FX_REVERB, 0.28f),
+            DspPreset("vaporwave", "Vaporwave", 0.75f, -5.0f, true, FX_REVERB or FX_LOFI or FX_CHORUS, 0.48f),
+            DspPreset("8d_hall", "8D Spatial", 1.00f, 0f, true, FX_8D or FX_REVERB, 0.28f, 8.0f),
+            DspPreset("underwater", "Underwater", 0.92f, -1.4f, true, FX_UNDERWATER or FX_REVERB, 0.40f)
+        )
+
         val PRESETS: Map<String, List<Float>> = mapOf(
             "Balanced" to listOf(0f, 0f, 0f, 0f, 0f, 0f),
             "Bass Boost" to listOf(5.5f, 4.0f, 1.5f, 0f, 0.5f, 1.0f),

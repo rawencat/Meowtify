@@ -247,14 +247,35 @@ fun TidalSearchScreen(
     onToggleLike: (Track) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var activeBrowse by remember { mutableStateOf<String?>(null) }
     val env = LocalUiEnv.current
     val bg = env.screenBackground(Color.Black)
 
-    val results = remember(query, state.tracks) {
+    val results = remember(query, activeBrowse, state.tracks, state.stats.topTracks) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) emptyList()
-        else state.tracks.values.filter {
-            it.title.lowercase().contains(q) || it.artistNames.lowercase().contains(q)
+        val list = state.tracks.values.toList()
+        when {
+            q.isNotEmpty() -> list.filter {
+                it.title.lowercase().contains(q) || it.artistNames.lowercase().contains(q) || it.albumName.lowercase().contains(q)
+            }
+            activeBrowse != null -> when (activeBrowse) {
+                "New" -> list.reversed().take(40)
+                "Top" -> {
+                    val names = state.stats.topTracks.map { it.first.lowercase() }.toSet()
+                    if (names.isNotEmpty()) list.filter { it.title.lowercase() in names }.ifEmpty { list.take(30) }
+                    else list.sortedByDescending { it.liked }.take(30)
+                }
+                "Favorites" -> list.filter { it.liked }.ifEmpty { list }
+                "Explicit" -> list.filter { it.explicit }.ifEmpty { list }
+                "Long" -> list.sortedByDescending { it.durationMs }.take(40)
+                else -> {
+                    val needle = activeBrowse?.lowercase().orEmpty()
+                    list.filter {
+                        it.title.lowercase().contains(needle) || it.artistNames.lowercase().contains(needle) || it.albumName.lowercase().contains(needle)
+                    }
+                }
+            }
+            else -> emptyList()
         }
     }
 
@@ -271,7 +292,10 @@ fun TidalSearchScreen(
         item {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    query = it
+                    if (it.isNotBlank()) activeBrowse = null
+                },
                 placeholder = { Text("Search", color = Color(0xFF6A6A72)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Color.Black) },
                 trailingIcon = {
@@ -294,18 +318,43 @@ fun TidalSearchScreen(
             Spacer(Modifier.height(10.dp))
         }
 
-        if (query.isBlank()) {
+        if (query.isBlank() && activeBrowse == null) {
             item {
-                TidalChipShelf("Genres", listOf("Hip-Hop", "Pop", "R&B / Soul", "Rock", "Electronic")) { query = it }
-                TidalChipShelf("Moods & Activities", listOf("Best of 2026", "Winter", "For DJs", "Focus", "Workout")) { query = it }
-                TidalChipShelf("Decades", listOf("1950s", "1960s", "1970s", "1980s", "2000s", "2020s")) { query = it }
+                TidalChipShelf("Quick Picks", listOf("Favorites", "Top", "New", "Explicit", "Long")) { activeBrowse = it }
+                TidalChipShelf("Collections", state.collections.take(6).map { it.title }) { title ->
+                    query = ""
+                    activeBrowse = title.split(" ").first()
+                }
                 Spacer(Modifier.height(14.dp))
-                TidalBrowseRow(Icons.Filled.CalendarToday, "New") { query = "a" }
-                TidalBrowseRow(Icons.Filled.EmojiEvents, "Top") { query = "e" }
-                TidalBrowseRow(Icons.Filled.SurroundSound, "Dolby Atmos") { query = "o" }
-                TidalBrowseRow(Icons.Filled.VideoLibrary, "Videos") { query = "i" }
+                TidalBrowseRow(Icons.Filled.CalendarToday, "New") { activeBrowse = "New" }
+                TidalBrowseRow(Icons.Filled.EmojiEvents, "Top") { activeBrowse = "Top" }
+                TidalBrowseRow(Icons.Filled.Favorite, "Favorites") { activeBrowse = "Favorites" }
+                TidalBrowseRow(Icons.Filled.SurroundSound, "Long") { activeBrowse = "Long" }
             }
         } else {
+            if (activeBrowse != null && query.isBlank()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { activeBrowse = null }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Text("$activeBrowse • ${results.size}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+            if (results.isEmpty()) {
+                item {
+                    Text(
+                        "No tracks match \"$activeBrowse\"",
+                        color = Color(0xFF9A9AA2),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+                    )
+                }
+            }
             items(results, key = { it.uri }) { track ->
                 val isGrayed = !state.canPlay(track)
                 Row(
@@ -478,7 +527,11 @@ fun TidalPlaylistDetailScreen(
                         if (allLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         "Add",
                         tint = if (allLiked) tokens.qualityBadgeFg else Color.White
-                    ) { tracks.firstOrNull()?.let { onToggleLike(it) } }
+                    ) {
+                        val target = tracks.filter { !it.liked }
+                        if (target.isEmpty()) tracks.forEach { onToggleLike(it) }
+                        else target.forEach { onToggleLike(it) }
+                    }
                     TidalActionIcon(Icons.Filled.Info, "Credits") { showCreditsModal = true }
                     TidalActionIcon(if (allDone) Icons.Filled.CheckCircle else Icons.Filled.ArrowDownward, "Download", tint = if (allDone) tokens.qualityBadgeFg else Color.White) { onToggleCollectionDownload() }
                     TidalActionIcon(Icons.Filled.Share, "Share") { shareCollection() }

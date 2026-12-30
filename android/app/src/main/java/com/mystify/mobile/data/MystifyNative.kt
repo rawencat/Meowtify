@@ -68,9 +68,30 @@ object MystifyNative {
     private external fun nativeSetVolume(volume: Float)
     private external fun nativeSetEqualizer(enabled: Boolean, gainsJson: String)
     private external fun nativeConfigureDsp(enabled: Boolean, gainsJson: String, pitchSemitones: Float, effectIndex: Int)
+    private external fun nativeConfigureDspV2(
+        enabled: Boolean,
+        gainsJson: String,
+        pitchSemitones: Float,
+        speed: Float,
+        linkPitchSpeed: Boolean,
+        effectMask: Int,
+        reverbMix: Float,
+        rotation8dSecs: Float
+    )
     private external fun nativeListDevices(): String
     private external fun nativeTransferPlayback(deviceId: String): String
     private external fun nativeReportPresence(trackUri: String, contextUri: String, positionMs: Long, isPlaying: Boolean): Boolean
+    private external fun nativeReportPresenceV2(
+        trackUri: String,
+        contextUri: String,
+        title: String,
+        artist: String,
+        album: String,
+        artUrl: String,
+        durationMs: Long,
+        positionMs: Long,
+        isPlaying: Boolean
+    ): Boolean
     private external fun nativePlayerSnapshot(): String
 
     fun initAndroidContext(context: Context) {
@@ -225,6 +246,21 @@ object MystifyNative {
         if (isLoaded) runCatching { nativeConfigureDsp(enabled, gainsJson, pitchSemitones, effectIndex) }
     }
 
+    fun configureDspV2(
+        enabled: Boolean,
+        gainsJson: String,
+        pitchSemitones: Float,
+        speed: Float,
+        linkPitchSpeed: Boolean,
+        effectMask: Int,
+        reverbMix: Float,
+        rotation8dSecs: Float
+    ) {
+        if (isLoaded) runCatching {
+            nativeConfigureDspV2(enabled, gainsJson, pitchSemitones, speed, linkPitchSpeed, effectMask, reverbMix, rotation8dSecs)
+        }
+    }
+
     fun listDevices(): String =
         if (isLoaded) runCatching { nativeListDevices() }.getOrDefault("{\"devices\":[]}")
         else "{\"devices\":[]}"
@@ -235,6 +271,22 @@ object MystifyNative {
 
     fun reportPresence(trackUri: String, contextUri: String, positionMs: Long, isPlaying: Boolean): Boolean =
         if (isLoaded) runCatching { nativeReportPresence(trackUri, contextUri, positionMs, isPlaying) }.getOrDefault(false)
+        else false
+
+    fun reportPresenceV2(
+        trackUri: String,
+        contextUri: String,
+        title: String,
+        artist: String,
+        album: String,
+        artUrl: String,
+        durationMs: Long,
+        positionMs: Long,
+        isPlaying: Boolean
+    ): Boolean =
+        if (isLoaded) runCatching {
+            nativeReportPresenceV2(trackUri, contextUri, title, artist, album, artUrl, durationMs, positionMs, isPlaying)
+        }.getOrDefault(false)
         else false
 
     fun playerSnapshot(): String =

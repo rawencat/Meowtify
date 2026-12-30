@@ -538,6 +538,7 @@ fn run_stream_producer(
     song: Arc<Song>,
     out_rate: u32,
     out_channels: u16,
+    eq: Option<Arc<EqShared>>,
 ) {
     #[cfg(all(target_os = "windows", not(test)))]
     let _mmcss = mmcss::boost_stream_worker();
@@ -555,6 +556,7 @@ fn run_stream_producer(
     let mut tempo = Tempo::normal(0);
     let mut made = 0;
     let mut phase = 0;
+    let mut cur_speed = 1.0f64;
     let mut buf = Vec::new();
     let mut chunk = Vec::with_capacity(max_chunk);
     let mut packet = Ok(true);
@@ -596,6 +598,7 @@ fn run_stream_producer(
             packet = reader.advance();
         }
         let ready = matches!(packet, Ok(true));
+        let target_speed = eq.as_ref().map_or(1.0f64, |e| e.speed() as f64);
         chunk.clear();
         let frames = buf.len() / src_ch;
         while chunk.len() < space {
@@ -610,7 +613,10 @@ fn run_stream_producer(
                 let b = buf[(i + 1).min(frames - 1) * src_ch + sc];
                 chunk.push(a + (b - a) * frac);
             }
-            phase += ((src_rate << 16) as f64 * tempo.speed(made)) as u64;
+            // Smooth turntable-style slew on the background decoder thread (zero clicks or stutter!)
+            let ds = target_speed - cur_speed;
+            cur_speed = if ds.abs() < 0.0005 { target_speed } else { cur_speed + ds * 0.0005 };
+            phase += ((src_rate << 16) as f64 * tempo.speed(made) * cur_speed) as u64;
             made += 1;
         }
         let used = (phase / one).min(frames as u64);
@@ -1211,7 +1217,8 @@ impl Player {
         if !playing {
             stream.set_paused(true);
         }
-        thread::spawn(move || run_stream_producer(reader, song, out_rate, out_channels));
+        let eq_worker = Some(shared.eq.clone());
+        thread::spawn(move || run_stream_producer(reader, song, out_rate, out_channels, eq_worker));
         Ok(Self {
             inner: PlayerInner::Stream(StreamInner {
                 stream,
@@ -1264,7 +1271,8 @@ impl Player {
             old.song.stop();
         }
         let out_rate = s.out_rate;
-        thread::spawn(move || run_stream_producer(reader, song, out_rate, channels as u16));
+        let eq_worker = Some(s.shared.eq.clone());
+        thread::spawn(move || run_stream_producer(reader, song, out_rate, channels as u16, eq_worker));
         true
     }
 
@@ -1891,7 +1899,7 @@ mod blends {
             (q.tempo, q.generation) = (tempo, 1);
         }
         let ours = song.clone();
-        thread::spawn(move || run_stream_producer(reader, song, RATE, 1));
+        thread::spawn(move || run_stream_producer(reader, song, RATE, 1, None));
         wait("the decoder", || ours.queue.lock().unwrap().is_ready());
         ours
     }

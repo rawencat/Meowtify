@@ -71,6 +71,7 @@ import com.mystify.mobile.data.AccentPreset
 import com.mystify.mobile.data.AudioQuality
 import com.mystify.mobile.data.CoverImageCache
 import com.mystify.mobile.data.DownloadConfig
+import com.mystify.mobile.data.DspPreset
 import com.mystify.mobile.data.EqConfig
 import com.mystify.mobile.data.MystifyNative
 import com.mystify.mobile.data.MystifyUiState
@@ -109,6 +110,11 @@ fun SettingsScreen(
     onSetEqBand: (Int, Float) -> Unit = { _, _ -> },
     onSetPitch: (Float) -> Unit = {},
     onSetSpeed: (Float) -> Unit = {},
+    onSetLinkPitchSpeed: (Boolean) -> Unit = {},
+    onToggleEffectFlag: (Int) -> Unit = {},
+    onSetReverbMix: (Float) -> Unit = {},
+    onSetRotation8d: (Float) -> Unit = {},
+    onApplyDspPreset: (DspPreset, Boolean) -> Unit = { _, _ -> },
     onSetEffect: (Int) -> Unit = {},
     onResetSpeedPitch: () -> Unit = {},
     onPickWallpaper: (Uri) -> Unit = {},
@@ -435,51 +441,51 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                // Quick mood presets
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(
-                        Triple("Normal", 0f to 1.0f, 0),
-                        Triple("Slowed", -2.5f to 0.85f, 7),
-                        Triple("Nightcore", 3.5f to 1.25f, 0)
-                    ).forEach { (label, pair, fx) ->
-                        val (p, sp) = pair
-                        val selected = kotlin.math.abs(eq.pitchSemitones - p) < 0.2f && kotlin.math.abs(eq.speed - sp) < 0.03f
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    onSetPitch(p)
-                                    onSetSpeed(sp)
-                                    onSetEffect(fx)
-                                },
-                            color = if (selected) accent else Color.White.copy(alpha = 0.08f)
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) Color.White else MystifyColors.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                maxLines = 1
-                            )
+                var settingsCombineMode by remember { androidx.compose.runtime.mutableStateOf(true) }
+                // Standard researched audio version presets (Slowed+Rev, Nightcore, Sped Up, Daycore, Vaporwave, 8D...)
+                EqConfig.DSP_PRESETS.chunked(4).forEach { rowPresets ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        rowPresets.forEach { preset ->
+                            val selected = kotlin.math.abs(eq.speed - preset.speed) < 0.025f &&
+                                eq.linkPitchSpeed == preset.linkPitchSpeed &&
+                                (if (preset.id == "normal") eq.effectMask == 0 else (eq.effectMask and preset.addMask) == preset.addMask)
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onApplyDspPreset(preset, settingsCombineMode && preset.id != "normal") },
+                                color = if (selected) accent else Color.White.copy(alpha = 0.08f)
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    color = if (selected) Color.White else MystifyColors.TextPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 3.dp),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Vinyl Link (Pitch + Speed)",
+                    subtitle = "Smooth turntable resample (zero stutter) for Slowed & Nightcore",
+                    checked = eq.linkPitchSpeed,
+                    accent = accent,
+                    onChange = onSetLinkPitchSpeed
+                )
+                SettingsToggleRow(
+                    title = "Combine Effects on Preset",
+                    subtitle = "Stack Slowed + Reverb + 8D + Bass+ + Lo-Fi together",
+                    checked = settingsCombineMode,
+                    accent = accent,
+                    onChange = { settingsCombineMode = it }
+                )
+                Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pitch", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(46.dp))
-                    Slider(
-                        value = eq.pitchSemitones,
-                        onValueChange = onSetPitch,
-                        valueRange = -12f..12f,
-                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
-                        modifier = Modifier.weight(1f).height(26.dp)
-                    )
-                    Text("%+.1f st".format(eq.pitchSemitones), color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
-                }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Speed", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(46.dp))
+                    Text("Speed", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(48.dp))
                     Slider(
                         value = eq.speed,
                         onValueChange = onSetSpeed,
@@ -489,19 +495,55 @@ fun SettingsScreen(
                     )
                     Text("%.2fx".format(eq.speed), color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
                 }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pitch", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                    Slider(
+                        value = eq.pitchSemitones,
+                        onValueChange = onSetPitch,
+                        valueRange = -12f..12f,
+                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.weight(1f).height(26.dp)
+                    )
+                    Text("%+.1f st".format(eq.pitchSemitones), color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                }
+                if (eq.hasEffect(EqConfig.FX_REVERB)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reverb", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                        Slider(
+                            value = eq.reverbMix,
+                            onValueChange = onSetReverbMix,
+                            valueRange = 0f..0.75f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier.weight(1f).height(26.dp)
+                        )
+                        Text("${(eq.reverbMix * 100).toInt()}%", color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                    }
+                }
+                if (eq.hasEffect(EqConfig.FX_8D)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("8D Spin", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                        Slider(
+                            value = eq.rotation8dSecs,
+                            onValueChange = onSetRotation8d,
+                            valueRange = 4f..16f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier.weight(1f).height(26.dp)
+                        )
+                        Text("%.1fs".format(eq.rotation8dSecs), color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
-                Text("DSP Effect", color = MystifyColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text("Combine Studio Effects", color = MystifyColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
-                EqConfig.EFFECT_LABELS.chunked(4).forEach { rowFx ->
+                EqConfig.EFFECT_FLAGS.chunked(4).forEach { rowFx ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        rowFx.forEach { name ->
-                            val idx = EqConfig.EFFECT_LABELS.indexOf(name)
-                            val selected = eq.effectIndex == idx
+                        rowFx.forEach { (flag, name) ->
+                            val selected = eq.hasEffect(flag)
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSetEffect(idx) },
+                                    .clickable { onToggleEffectFlag(flag) },
                                 color = if (selected) accent else Color.White.copy(alpha = 0.08f)
                             ) {
                                 Text(

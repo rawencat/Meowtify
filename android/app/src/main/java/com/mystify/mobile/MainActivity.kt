@@ -222,6 +222,11 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                 onSetEqBand = { idx, gain -> repository.setEqBand(idx, gain) },
                 onSetPitch = { repository.setPitchSemitones(it) },
                 onSetSpeed = { repository.setPlaybackSpeed(it) },
+                onSetLinkPitchSpeed = { repository.setLinkPitchSpeed(it) },
+                onToggleEffectFlag = { repository.toggleEqEffectFlag(it) },
+                onSetReverbMix = { repository.setReverbMix(it) },
+                onSetRotation8d = { repository.setRotation8dSecs(it) },
+                onApplyDspPreset = { preset, add -> repository.applyDspPreset(preset, add) },
                 onSetEffect = { repository.setEqEffect(it) },
                 onResetSpeedPitch = { repository.resetSpeedAndPitch() },
                 onPickWallpaper = { repository.setCustomWallpaper(it) },
@@ -459,6 +464,11 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                     onSelectDevice = { repository.transferToDevice(it) },
                     onSetPitch = { repository.setPitchSemitones(it) },
                     onSetSpeed = { repository.setPlaybackSpeed(it) },
+                    onSetLinkPitchSpeed = { repository.setLinkPitchSpeed(it) },
+                    onToggleEffectFlag = { repository.toggleEqEffectFlag(it) },
+                    onSetReverbMix = { repository.setReverbMix(it) },
+                    onSetRotation8d = { repository.setRotation8dSecs(it) },
+                    onApplyDspPreset = { preset, add -> repository.applyDspPreset(preset, add) },
                     onSetEffect = { repository.setEqEffect(it) },
                     onResetSpeedPitch = { repository.resetSpeedAndPitch() }
                 )

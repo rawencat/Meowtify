@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystify.mobile.data.ConnectDevice
 import com.mystify.mobile.data.CoverImageCache
+import com.mystify.mobile.data.DspPreset
 import com.mystify.mobile.data.EqConfig
 import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.RepeatMode as PlayerRepeatMode
@@ -160,6 +161,11 @@ fun NowPlayingSheet(
     onSelectDevice: (ConnectDevice) -> Unit = {},
     onSetPitch: (Float) -> Unit = {},
     onSetSpeed: (Float) -> Unit = {},
+    onSetLinkPitchSpeed: (Boolean) -> Unit = {},
+    onToggleEffectFlag: (Int) -> Unit = {},
+    onSetReverbMix: (Float) -> Unit = {},
+    onSetRotation8d: (Float) -> Unit = {},
+    onApplyDspPreset: (DspPreset, Boolean) -> Unit = { _, _ -> },
     onSetEffect: (Int) -> Unit = {},
     onResetSpeedPitch: () -> Unit = {}
 ) {
@@ -406,6 +412,11 @@ fun NowPlayingSheet(
                     },
                     onSetPitch = onSetPitch,
                     onSetSpeed = onSetSpeed,
+                    onSetLinkPitchSpeed = onSetLinkPitchSpeed,
+                    onToggleEffectFlag = onToggleEffectFlag,
+                    onSetReverbMix = onSetReverbMix,
+                    onSetRotation8d = onSetRotation8d,
+                    onApplyDspPreset = onApplyDspPreset,
                     onSetEffect = onSetEffect,
                     onResetSpeedPitch = onResetSpeedPitch
                 )
@@ -430,10 +441,16 @@ private fun TrackOptionsModalContent(
     onCycleSleepTimer: () -> Unit,
     onSetPitch: (Float) -> Unit,
     onSetSpeed: (Float) -> Unit,
+    onSetLinkPitchSpeed: (Boolean) -> Unit,
+    onToggleEffectFlag: (Int) -> Unit,
+    onSetReverbMix: (Float) -> Unit,
+    onSetRotation8d: (Float) -> Unit,
+    onApplyDspPreset: (DspPreset, Boolean) -> Unit,
     onSetEffect: (Int) -> Unit,
     onResetSpeedPitch: () -> Unit
 ) {
     val eq = state.player.eq
+    var combineMode by remember { mutableStateOf(true) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -491,7 +508,7 @@ private fun TrackOptionsModalContent(
 
         Spacer(Modifier.height(14.dp))
 
-        // Live Speed & Pitch card directly inside Now Playing modal!
+        // Live Speed, Pitch & Combinable Multi-FX Studio directly inside Now Playing modal!
         Surface(
             color = Color.White.copy(alpha = 0.08f),
             shape = RoundedCornerShape(14.dp),
@@ -501,7 +518,7 @@ private fun TrackOptionsModalContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Speed, null, tint = accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Speed & Pitch", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Versions, Speed & FX", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(
                         "Reset",
                         color = accent,
@@ -510,20 +527,61 @@ private fun TrackOptionsModalContent(
                         modifier = Modifier.clickable { onResetSpeedPitch() }
                     )
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pitch", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.width(44.dp))
-                    Slider(
-                        value = eq.pitchSemitones,
-                        onValueChange = onSetPitch,
-                        valueRange = -12f..12f,
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
-                        modifier = Modifier.weight(1f).height(24.dp)
-                    )
-                    Text("%+.1f st".format(eq.pitchSemitones), color = Color.White, fontSize = 11.sp, modifier = Modifier.width(48.dp))
+                Spacer(Modifier.height(8.dp))
+                // Industry-standard presets (tap to apply, combine freely with FX chips below!)
+                EqConfig.DSP_PRESETS.chunked(4).forEach { rowPresets ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        rowPresets.forEach { preset ->
+                            val sel = kotlin.math.abs(eq.speed - preset.speed) < 0.025f &&
+                                eq.linkPitchSpeed == preset.linkPitchSpeed &&
+                                (if (preset.id == "normal") eq.effectMask == 0 else (eq.effectMask and preset.addMask) == preset.addMask)
+                            Surface(
+                                color = if (sel) accent else Color.White.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).clickable { onApplyDspPreset(preset, combineMode && preset.id != "normal") }
+                            ) {
+                                Text(preset.label, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 7.dp, horizontal = 3.dp), maxLines = 1)
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
+                // Link Pitch & Speed (turntable varispeed = 0 stutter!) + Combine presets toggle
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = if (eq.linkPitchSpeed) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.8.dp, if (eq.linkPitchSpeed) accent else Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.weight(1f).clickable { onSetLinkPitchSpeed(!eq.linkPitchSpeed) }
+                    ) {
+                        Text(
+                            if (eq.linkPitchSpeed) "Vinyl Link: ON" else "Vinyl Link: OFF",
+                            color = if (eq.linkPitchSpeed) Color.White else Color.White.copy(alpha = 0.72f),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
+                            maxLines = 1
+                        )
+                    }
+                    Surface(
+                        color = if (combineMode) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.8.dp, if (combineMode) accent else Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.weight(1f).clickable { combineMode = !combineMode }
+                    ) {
+                        Text(
+                            if (combineMode) "Combine FX: ON" else "Replace FX",
+                            color = if (combineMode) Color.White else Color.White.copy(alpha = 0.72f),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Speed", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.width(44.dp))
+                    Text("Speed", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.width(46.dp))
                     Slider(
                         value = eq.speed,
                         onValueChange = onSetSpeed,
@@ -533,18 +591,56 @@ private fun TrackOptionsModalContent(
                     )
                     Text("%.2fx".format(eq.speed), color = Color.White, fontSize = 11.sp, modifier = Modifier.width(48.dp))
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pitch", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.width(46.dp))
+                    Slider(
+                        value = eq.pitchSemitones,
+                        onValueChange = onSetPitch,
+                        valueRange = -12f..12f,
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
+                        modifier = Modifier.weight(1f).height(24.dp)
+                    )
+                    Text("%+.1f st".format(eq.pitchSemitones), color = Color.White, fontSize = 11.sp, modifier = Modifier.width(48.dp))
+                }
+                if (eq.hasEffect(EqConfig.FX_REVERB)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reverb", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.width(46.dp))
+                        Slider(
+                            value = eq.reverbMix,
+                            onValueChange = onSetReverbMix,
+                            valueRange = 0f..0.75f,
+                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier.weight(1f).height(24.dp)
+                        )
+                        Text("${(eq.reverbMix * 100).toInt()}%", color = Color.White, fontSize = 11.sp, modifier = Modifier.width(48.dp))
+                    }
+                }
+                if (eq.hasEffect(EqConfig.FX_8D)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("8D Spin", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.width(46.dp))
+                        Slider(
+                            value = eq.rotation8dSecs,
+                            onValueChange = onSetRotation8d,
+                            valueRange = 4f..16f,
+                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = accent, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier.weight(1f).height(24.dp)
+                        )
+                        Text("%.1fs".format(eq.rotation8dSecs), color = Color.White, fontSize = 11.sp, modifier = Modifier.width(48.dp))
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
-                EqConfig.EFFECT_LABELS.chunked(4).forEach { rowFx ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        rowFx.forEach { fxName ->
-                            val idx = EqConfig.EFFECT_LABELS.indexOf(fxName)
-                            val sel = eq.effectIndex == idx
+                Text("Combine Effects", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                EqConfig.EFFECT_FLAGS.chunked(4).forEach { rowFx ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        rowFx.forEach { (flag, fxName) ->
+                            val sel = eq.hasEffect(flag)
                             Surface(
                                 color = if (sel) accent else Color.White.copy(alpha = 0.1f),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).clickable { onSetEffect(idx) }
+                                modifier = Modifier.weight(1f).clickable { onToggleEffectFlag(flag) }
                             ) {
-                                Text(fxName, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp), maxLines = 1)
+                                Text(fxName, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp, horizontal = 3.dp), maxLines = 1)
                             }
                         }
                     }
@@ -761,7 +857,7 @@ private fun SpotifyNormalPlayer(
             modifier = Modifier.fillMaxWidth().clickable { onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS) }
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(if (subView == PlayerSubView.LYRICS) "Back to artwork" else "Lyrics preview", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(if (subView == PlayerSubView.LYRICS) "Back to artwork" else "Lyrics preview", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 if (subView != PlayerSubView.LYRICS && track.lyrics.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     val start = (activeLyricIndex - 1).coerceAtLeast(0)
@@ -775,10 +871,10 @@ private fun SpotifyNormalPlayer(
                             nextLineMs = nextMs,
                             isActive = realIdx == activeLyricIndex,
                             isPast = realIdx < activeLyricIndex,
-                            fontSize = 15.5.sp,
+                            fontSize = 19.sp,
                             fontWeight = if (realIdx == activeLyricIndex) FontWeight.ExtraBold else FontWeight.Bold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(vertical = 2.dp)
+                            maxLines = 2,
+                            modifier = Modifier.padding(vertical = 3.dp)
                         )
                     }
                 }
@@ -1380,7 +1476,7 @@ private fun FullLyricsPanel(
                             nextLineMs = nextTime,
                             isActive = isActive,
                             isPast = isPast,
-                            fontSize = if (isGlass) 27.sp else 21.sp,
+                            fontSize = if (isGlass) 31.sp else 26.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (showTranslations && !line.backgroundWords.isNullOrBlank()) {

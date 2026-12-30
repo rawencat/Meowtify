@@ -666,11 +666,27 @@ class OfflineRepository(private val context: Context) {
                             recordPlay(liveTitle.ifBlank { current.title }, liveArtists.ifBlank { current.artistNames })
                         }
 
-                        // Report live presence to Spotify so Stats & Discord Rich Presence reflect what you play
-                        if (snap.auth.loggedIn && liveUri.isNotBlank() && (trackChanged || nowWall - lastPresenceMs > 12_000L)) {
+                        // Report REAL live Spotify Connect state + protobuf presence so Spotify & Discord update!
+                        if (snap.auth.loggedIn && liveUri.isNotBlank() && (trackChanged || nowWall - lastPresenceMs > 8_000L)) {
                             lastPresenceMs = nowWall
+                            val trackMeta = snap.tracks[liveUri]
+                            val repTitle = liveTitle.ifBlank { trackMeta?.title ?: "" }
+                            val repArtist = liveArtists.ifBlank { trackMeta?.artistNames ?: "" }
+                            val repAlbum = liveAlbum.ifBlank { trackMeta?.albumName ?: "" }
+                            val repArt = liveArtUrl ?: trackMeta?.artUrl ?: ""
+                            val repDur = if (liveDuration > 0L) liveDuration else (trackMeta?.durationMs ?: 0L)
                             scope.launch(Dispatchers.IO) {
-                                MystifyNative.reportPresence(liveUri, liveCtxUri, posMs, isPlaying)
+                                MystifyNative.reportPresenceV2(
+                                    trackUri = liveUri,
+                                    contextUri = liveCtxUri,
+                                    title = repTitle,
+                                    artist = repArtist,
+                                    album = repAlbum,
+                                    artUrl = repArt,
+                                    durationMs = repDur,
+                                    positionMs = posMs,
+                                    isPlaying = isPlaying
+                                )
                             }
                         }
 
@@ -981,21 +997,92 @@ class OfflineRepository(private val context: Context) {
 
     fun setPitchSemitones(semitones: Float) {
         val clamped = semitones.coerceIn(-12f, 12f)
-        updateEq(_state.value.player.eq.copy(pitchSemitones = clamped))
+        // Switching pitch manually unlinks from varispeed so user gets exact independent control
+        updateEq(_state.value.player.eq.copy(pitchSemitones = clamped, linkPitchSpeed = false))
     }
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        // Map speed smoothly onto pitch for instant tape-style nightcore/slowed feel when combined
-        updateEq(_state.value.player.eq.copy(speed = clamped))
+        val cur = _state.value.player.eq
+        val linkedPitch = if (cur.linkPitchSpeed) {
+            (12.0 * kotlin.math.ln(clamped.toDouble()) / kotlin.math.ln(2.0)).toFloat().coerceIn(-12f, 12f)
+        } else cur.pitchSemitones
+        updateEq(cur.copy(speed = clamped, pitchSemitones = linkedPitch))
+    }
+
+    fun setLinkPitchSpeed(linked: Boolean) {
+        val cur = _state.value.player.eq
+        val pitch = if (linked) {
+            (12.0 * kotlin.math.ln(cur.speed.toDouble()) / kotlin.math.ln(2.0)).toFloat().coerceIn(-12f, 12f)
+        } else cur.pitchSemitones
+        updateEq(cur.copy(linkPitchSpeed = linked, pitchSemitones = pitch))
+    }
+
+    fun toggleEqEffectFlag(flag: Int) {
+        val cur = _state.value.player.eq
+        val nextMask = cur.effectMask xor flag
+        updateEq(cur.copy(effectMask = nextMask))
+    }
+
+    fun setReverbMix(mix: Float) {
+        val cur = _state.value.player.eq
+        val clamped = mix.coerceIn(0f, 0.75f)
+        val nextMask = if (clamped > 0.02f) cur.effectMask or EqConfig.FX_REVERB else cur.effectMask
+        updateEq(cur.copy(reverbMix = clamped, effectMask = nextMask))
+    }
+
+    fun setRotation8dSecs(secs: Float) {
+        val cur = _state.value.player.eq
+        updateEq(cur.copy(rotation8dSecs = secs.coerceIn(4f, 16f)))
+    }
+
+    fun applyDspPreset(preset: DspPreset, additive: Boolean = false) {
+        val cur = _state.value.player.eq
+        val newMask = if (preset.id == "normal") 0 else if (additive) (cur.effectMask or preset.addMask) else preset.addMask
+        val newRev = if (preset.reverbMix > 0f) preset.reverbMix else if (additive) cur.reverbMix else 0.35f
+        updateEq(
+            cur.copy(
+                speed = preset.speed,
+                pitchSemitones = preset.pitchSemitones,
+                linkPitchSpeed = preset.linkPitchSpeed,
+                effectMask = newMask,
+                reverbMix = newRev,
+                rotation8dSecs = preset.rotation8dSecs
+            )
+        )
     }
 
     fun setEqEffect(effectIndex: Int) {
-        updateEq(_state.value.player.eq.copy(effectIndex = effectIndex.coerceIn(0, 7)))
+        val flag = when (effectIndex) {
+            1 -> EqConfig.FX_UNDERWATER
+            2 -> EqConfig.FX_WAVE
+            3 -> EqConfig.FX_LOFI
+            4 -> EqConfig.FX_PHONE
+            5 -> EqConfig.FX_ECHO
+            6 -> EqConfig.FX_CHORUS
+            7 -> EqConfig.FX_REVERB
+            else -> 0
+        }
+        if (flag == 0) {
+            updateEq(_state.value.player.eq.copy(effectMask = 0, effectIndex = 0))
+        } else {
+            val cur = _state.value.player.eq
+            updateEq(cur.copy(effectMask = cur.effectMask xor flag, effectIndex = effectIndex.coerceIn(0, 7)))
+        }
     }
 
     fun resetSpeedAndPitch() {
-        updateEq(_state.value.player.eq.copy(pitchSemitones = 0f, speed = 1.0f, effectIndex = 0))
+        updateEq(
+            _state.value.player.eq.copy(
+                pitchSemitones = 0f,
+                speed = 1.0f,
+                linkPitchSpeed = true,
+                effectMask = 0,
+                reverbMix = 0.35f,
+                rotation8dSecs = 8.0f,
+                effectIndex = 0
+            )
+        )
     }
 
     fun setCustomWallpaper(uri: android.net.Uri) {
@@ -1058,7 +1145,16 @@ class OfflineRepository(private val context: Context) {
     private fun applyNativeEq(eq: EqConfig) {
         val arr = JSONArray()
         eq.gains.forEach { arr.put(it.toDouble()) }
-        MystifyNative.configureDsp(eq.enabled, arr.toString(), eq.pitchSemitones, eq.effectIndex)
+        MystifyNative.configureDspV2(
+            enabled = eq.enabled,
+            gainsJson = arr.toString(),
+            pitchSemitones = eq.pitchSemitones,
+            speed = eq.speed,
+            linkPitchSpeed = eq.linkPitchSpeed,
+            effectMask = eq.effectMask,
+            reverbMix = eq.reverbMix,
+            rotation8dSecs = eq.rotation8dSecs
+        )
     }
 
     fun setUiStyle(style: UiStyle) {
@@ -1613,6 +1709,10 @@ class OfflineRepository(private val context: Context) {
                 .put("gains", arr)
                 .put("pitch", eq.pitchSemitones.toDouble())
                 .put("speed", eq.speed.toDouble())
+                .put("link", eq.linkPitchSpeed)
+                .put("mask", eq.effectMask)
+                .put("rev_mix", eq.reverbMix.toDouble())
+                .put("rot_8d", eq.rotation8dSecs.toDouble())
                 .put("effect", eq.effectIndex)
             eqFile.writeText(obj.toString())
         }
@@ -1626,13 +1726,28 @@ class OfflineRepository(private val context: Context) {
             val gains = if (arr != null && arr.length() == 6) {
                 List(6) { arr.optDouble(it, 0.0).toFloat() }
             } else listOf(0f, 0f, 0f, 0f, 0f, 0f)
+            val legacyIdx = obj.optInt("effect", 0)
+            val mask = if (obj.has("mask")) obj.optInt("mask", 0) else when (legacyIdx) {
+                1 -> EqConfig.FX_UNDERWATER
+                2 -> EqConfig.FX_WAVE
+                3 -> EqConfig.FX_LOFI
+                4 -> EqConfig.FX_PHONE
+                5 -> EqConfig.FX_ECHO
+                6 -> EqConfig.FX_CHORUS
+                7 -> EqConfig.FX_REVERB
+                else -> 0
+            }
             EqConfig(
                 enabled = obj.optBoolean("enabled", true),
                 preset = obj.optString("preset", "Balanced"),
                 gains = gains,
                 pitchSemitones = obj.optDouble("pitch", 0.0).toFloat(),
                 speed = obj.optDouble("speed", 1.0).toFloat(),
-                effectIndex = obj.optInt("effect", 0)
+                linkPitchSpeed = obj.optBoolean("link", true),
+                effectMask = mask,
+                reverbMix = obj.optDouble("rev_mix", 0.35).toFloat(),
+                rotation8dSecs = obj.optDouble("rot_8d", 8.0).toFloat(),
+                effectIndex = legacyIdx
             )
         }.getOrDefault(EqConfig())
     }

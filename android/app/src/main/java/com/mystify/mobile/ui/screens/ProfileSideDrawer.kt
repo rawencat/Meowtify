@@ -32,7 +32,6 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -289,8 +288,6 @@ fun ProfileSideDrawer(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Filled.EditNote, contentDescription = "New message", tint = MystifyColors.TextSecondary)
                         }
                     }
 

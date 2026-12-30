@@ -278,23 +278,38 @@ fun AppleMusicSearchScreen(
 ) {
     val env = LocalUiEnv.current
     var query by remember { mutableStateOf("") }
+    var activeCategory by remember { mutableStateOf<String?>(null) }
     val categories = remember {
         listOf(
-            Triple("Spatial Audio", 0xFF3A5A78L, 0xFF1A2838L),
-            Triple("Pop Hits", 0xFFFA2D48L, 0xFF5A1020L),
-            Triple("Chill & Focus", 0xFF2E8B78L, 0xFF10322BL),
-            Triple("Hip-Hop", 0xFFB85C2EL, 0xFF421C0EL),
-            Triple("Indie", 0xFF6A4C93L, 0xFF27183CL),
-            Triple("Electronics", 0xFF3772FFL, 0xFF142862L),
-            Triple("Late Night", 0xFF495057L, 0xFF1A1C20L),
-            Triple("Classics", 0xFFA47551L, 0xFF3D2A1CL)
+            Triple("Top Songs", 0xFFFA2D48L, 0xFF5A1020L),
+            Triple("Favorites", 0xFF3A5A78L, 0xFF1A2838L),
+            Triple("Recently Added", 0xFF2E8B78L, 0xFF10322BL),
+            Triple("Explicit", 0xFFB85C2EL, 0xFF421C0EL),
+            Triple("Long Tracks", 0xFF6A4C93L, 0xFF27183CL),
+            Triple("Local Vault", 0xFF495057L, 0xFF1A1C20L)
         )
     }
-    val results = remember(query, state.tracks) {
+    val results = remember(query, activeCategory, state.tracks, state.stats.topTracks) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) emptyList()
-        else state.tracks.values.filter {
-            it.title.lowercase().contains(q) || it.artistNames.lowercase().contains(q)
+        val list = state.tracks.values.toList()
+        when {
+            q.isNotEmpty() -> list.filter {
+                it.title.lowercase().contains(q) || it.artistNames.lowercase().contains(q) || it.albumName.lowercase().contains(q)
+            }
+            activeCategory != null -> when (activeCategory) {
+                "Top Songs" -> {
+                    val names = state.stats.topTracks.map { it.first.lowercase() }.toSet()
+                    if (names.isNotEmpty()) list.filter { it.title.lowercase() in names }.ifEmpty { list.take(30) }
+                    else list.sortedByDescending { it.liked }.take(30)
+                }
+                "Favorites" -> list.filter { it.liked }.ifEmpty { list }
+                "Recently Added" -> list.reversed().take(40)
+                "Explicit" -> list.filter { it.explicit }.ifEmpty { list }
+                "Long Tracks" -> list.sortedByDescending { it.durationMs }.take(40)
+                "Local Vault" -> list.filter { it.isLocal }
+                else -> list
+            }
+            else -> emptyList()
         }
     }
 
@@ -314,7 +329,10 @@ fun AppleMusicSearchScreen(
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                        if (it.isNotBlank()) activeCategory = null
+                    },
                     placeholder = { Text("Artists, Songs, Lyrics and More", color = Color.White.copy(alpha = 0.55f)) },
                     leadingIcon = { Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = 0.7f)) },
                     trailingIcon = {
@@ -339,7 +357,7 @@ fun AppleMusicSearchScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
-        if (query.isBlank()) {
+        if (query.isBlank() && activeCategory == null) {
             item {
                 Text("Browse Categories", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 Column(modifier = Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -364,7 +382,7 @@ fun AppleMusicSearchScreen(
                                             fillColor = Color.Transparent,
                                             highlightAlpha = 0.30f
                                         )
-                                        .springBounceClick { query = title.split(" ").first() }
+                                        .springBounceClick { activeCategory = title }
                                         .padding(14.dp)
                                 ) {
                                     Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomStart))
@@ -375,6 +393,19 @@ fun AppleMusicSearchScreen(
                 }
             }
         } else {
+            if (activeCategory != null && query.isBlank()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { activeCategory = null }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Text("$activeCategory • ${results.size}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             items(results, key = { it.uri }) { track ->
                 val isCurrent = state.player.currentTrackUri == track.uri
                 Row(
