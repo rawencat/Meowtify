@@ -235,6 +235,8 @@ impl Desk {
                 }
             }
             rx -= 34.;
+            self.pitch_bar_button(ui, sub(a, rx, 11., 32., 32.));
+            rx -= 34.;
             if icon(ui, "apple-devices", sub(a, rx, 11., 32., 32.), Icon::Cast, tr("Devices"), self.v.pane == Pane::Connect) {
                 self.flip(Pane::Connect);
             }

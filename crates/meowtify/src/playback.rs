@@ -895,19 +895,25 @@ impl Desk {
         Id::new("pitch-shifter-popup")
     }
 
-    fn pitch_bar_button(&mut self, ui: &mut Ui, b: Rect) {
+    pub(crate) fn pitch_bar_button(&mut self, ui: &mut Ui, b: Rect) {
         self.v.pitch_anchor = b;
         let st = self.extra.pitch_semitones_sanitized();
-        let active = st.abs() >= 0.05 || ui.ctx.popup_open(Self::pitch_popup_id());
-        let tip = if st.abs() >= 0.05 {
-            format!("{} ({})", tr("Pitch shifter"), equalizer::pitch_short_label(st))
+        let dsp = self.extra.dsp_extras();
+        let dsp_active = (dsp.speed - 1.0).abs() >= 0.01 || dsp.effect_mask != 0 || st.abs() >= 0.05;
+        let active = dsp_active || ui.ctx.popup_open(Self::pitch_popup_id());
+        let tip = if (dsp.speed - 1.0).abs() >= 0.01 {
+            format!("{} ({:.2}x)", tr("Speed & FX"), dsp.speed)
+        } else if dsp.effect_mask != 0 {
+            format!("{} (FX)", tr("Speed & FX"))
+        } else if st.abs() >= 0.05 {
+            format!("{} ({})", tr("Speed & FX"), equalizer::pitch_short_label(st))
         } else {
-            tr("Pitch shifter").to_owned()
+            tr("Speed, Presets & FX").to_owned()
         };
         if icon(ui, "bar-pitch", b, Icon::Sliders, &tip, active) {
             ui.ctx.toggle_popup(Self::pitch_popup_id());
         }
-        if st.abs() >= 0.05 {
+        if dsp_active {
             let dot = Rect::from_center_size(vec2(b.right() - 6., b.top() + 7.), Vec2::splat(6.));
             ui.painter().fill(dot, Corner::Capsule, accent_color());
         }

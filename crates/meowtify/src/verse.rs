@@ -37,10 +37,10 @@ const RUBY_LEADING: f32 = 1.5;
 
 /// The player tells its position 40 times a second, which light that moves over a letter shows.
 /// This goes on evenly in between.
-fn clock(ui: &mut Ui, pos: u64, playing: bool) -> u64 {
+fn clock(ui: &mut Ui, pos: u64, playing: bool, speed: f64) -> u64 {
     let (id, time) = (ui.make_id("clock"), ui.ctx.time);
     let ms = match ui.ctx.try_get::<(f64, f64)>(id) {
-        Some((ms, at)) if playing => steady(ms, (time - at) * 1000., pos as f64),
+        Some((ms, at)) if playing => steady(ms, (time - at) * 1000. * speed, pos as f64),
         _ => pos as f64,
     };
     ui.ctx.set(id, (ms, time));
@@ -553,7 +553,8 @@ impl Desk {
         if !l.lines.is_empty() && self.find_lyrics(ui, b, song, l, synced) { return; }
         let done = ui.in_rect(("verse", &song.uri, big), b, |ui| {
             let offset = self.extra.effective_lyric_offset(&song.uri);
-            let now = clock(ui, pos, playing).saturating_add_signed(offset);
+            let spd = self.extra.dsp_extras().speed as f64;
+            let now = clock(ui, pos, playing, spd).saturating_add_signed(offset);
             let source = (Arc::as_ptr(page.as_ref().unwrap()) as usize, found.as_ref().map_or(0, |r| Arc::as_ptr(r) as usize));
             let id = ui.make_id(("metric", wrap.to_bits(), size.to_bits(), source, show, song.duration_ms));
             let pad = size * 0.78;

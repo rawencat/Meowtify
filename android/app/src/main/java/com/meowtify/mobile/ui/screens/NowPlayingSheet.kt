@@ -191,6 +191,7 @@ fun NowPlayingSheet(
 
     var subView by remember { mutableStateOf(PlayerSubView.ART) }
     var showMoreModal by remember { mutableStateOf(false) }
+    var showFxModal by remember { mutableStateOf(false) }
     var showTimerModal by remember { mutableStateOf(false) }
     var showDevicesModal by remember { mutableStateOf(false) }
     var showLyricShareModal by remember { mutableStateOf(false) }
@@ -231,9 +232,10 @@ fun NowPlayingSheet(
         label = "artScale"
     )
 
-    BackHandler(enabled = showLyricShareModal || showMoreModal || showTimerModal || showDevicesModal || subView != PlayerSubView.ART) {
+    BackHandler(enabled = showLyricShareModal || showMoreModal || showFxModal || showTimerModal || showDevicesModal || subView != PlayerSubView.ART) {
         when {
             showLyricShareModal -> showLyricShareModal = false
+            showFxModal -> showFxModal = false
             showMoreModal -> showMoreModal = false
             showTimerModal -> showTimerModal = false
             showDevicesModal -> showDevicesModal = false
@@ -293,6 +295,7 @@ fun NowPlayingSheet(
                 formatMs = formatMs,
                 onSetSubView = { subView = it },
                 onOpenMoreModal = { showMoreModal = true },
+                onOpenFxModal = { showFxModal = true },
                 onOpenDevicesModal = {
                     onRefreshDevices()
                     showDevicesModal = true
@@ -324,6 +327,7 @@ fun NowPlayingSheet(
                 formatMs = formatMs,
                 onSetSubView = { subView = it },
                 onOpenMoreModal = { showMoreModal = true },
+                onOpenFxModal = { showFxModal = true },
                 onToggleTranslations = { showTranslations = !showTranslations },
                 onDismiss = onDismiss,
                 onTogglePlay = onTogglePlay,
@@ -354,6 +358,7 @@ fun NowPlayingSheet(
                 formatMs = formatMs,
                 onSetSubView = { subView = it },
                 onOpenMoreModal = { showMoreModal = true },
+                onOpenFxModal = { showFxModal = true },
                 onDismiss = onDismiss,
                 onTogglePlay = onTogglePlay,
                 onSeekDrag = { isDraggingSlider = true; dragPositionMs = it },
@@ -407,6 +412,176 @@ fun NowPlayingSheet(
                 formatLabel = state.player.formatLabel,
                 onDismiss = { showLyricShareModal = false }
             )
+        }
+
+        // Dedicated quick Speed, Presets & Multi-FX bottom sheet
+        if (showFxModal) {
+            val fxSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showFxModal = false },
+                sheetState = fxSheetState,
+                containerColor = if (isAppleMusic) Color(0xF51C1C22) else Color(0xFF18181A),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            ) {
+                var combineMode by remember { mutableStateOf(false) }
+                val eq = state.player.eq
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                        .padding(bottom = 24.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Speed, null, tint = accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Speed, Presets & FX", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(
+                            "Reset",
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { onResetSpeedPitch() }.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    EqConfig.DSP_PRESETS.chunked(4).forEach { rowPresets ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            rowPresets.forEach { preset ->
+                                val sel = kotlin.math.abs(eq.speed - preset.speed) < 0.025f &&
+                                    eq.linkPitchSpeed == preset.linkPitchSpeed &&
+                                    (if (preset.id == "normal") eq.effectMask == 0 else (eq.effectMask and preset.addMask) == preset.addMask)
+                                Surface(
+                                    color = if (sel) accent else Color.White.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f).clickable { onApplyDspPreset(preset, combineMode && preset.id != "normal") }
+                                ) {
+                                    Text(
+                                        preset.label,
+                                        color = if (sel) Color.Black else Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            color = if (eq.linkPitchSpeed) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(0.8.dp, if (eq.linkPitchSpeed) accent else Color.White.copy(alpha = 0.14f)),
+                            modifier = Modifier.weight(1f).clickable { onSetLinkPitchSpeed(!eq.linkPitchSpeed) }
+                        ) {
+                            Text(if (eq.linkPitchSpeed) "Vinyl Link: ON" else "Vinyl Link: OFF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp))
+                        }
+                        Surface(
+                            color = if (combineMode) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(0.8.dp, if (combineMode) accent else Color.White.copy(alpha = 0.14f)),
+                            modifier = Modifier.weight(1f).clickable { combineMode = !combineMode }
+                        ) {
+                            Text(if (combineMode) "Combine FX: ON" else "Replace FX", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Speed", color = Color.White.copy(alpha = 0.78f), fontSize = 12.5.sp, modifier = Modifier.width(52.dp))
+                        ThinScrubBar(
+                            value = eq.speed,
+                            valueRange = 0.5f..2.0f,
+                            onValueChange = onSetSpeed,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            trackHeight = 4.dp,
+                            thumbSize = 13.dp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("%.2fx".format(eq.speed), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Pitch", color = Color.White.copy(alpha = 0.78f), fontSize = 12.5.sp, modifier = Modifier.width(52.dp))
+                        ThinScrubBar(
+                            value = eq.pitchSemitones,
+                            valueRange = -12f..12f,
+                            onValueChange = onSetPitch,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            trackHeight = 4.dp,
+                            thumbSize = 13.dp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("%+.1fst".format(eq.pitchSemitones), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                    }
+                    if (eq.hasEffect(EqConfig.FX_REVERB)) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Reverb", color = Color.White.copy(alpha = 0.78f), fontSize = 12.5.sp, modifier = Modifier.width(52.dp))
+                            ThinScrubBar(
+                                value = eq.reverbMix,
+                                valueRange = 0f..0.75f,
+                                onValueChange = onSetReverbMix,
+                                activeTrackColor = accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                                trackHeight = 4.dp,
+                                thumbSize = 13.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("${(eq.reverbMix * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                        }
+                    }
+                    if (eq.hasEffect(EqConfig.FX_8D)) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("8D Spin", color = Color.White.copy(alpha = 0.78f), fontSize = 12.5.sp, modifier = Modifier.width(52.dp))
+                            ThinScrubBar(
+                                value = eq.rotation8dSecs,
+                                valueRange = 4f..16f,
+                                onValueChange = onSetRotation8d,
+                                activeTrackColor = accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                                trackHeight = 4.dp,
+                                thumbSize = 13.dp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("%.1fs".format(eq.rotation8dSecs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Combine Effects", color = Color.White.copy(alpha = 0.75f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    EqConfig.EFFECT_FLAGS.chunked(4).forEach { rowFx ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            rowFx.forEach { (flag, fxName) ->
+                                val sel = eq.hasEffect(flag)
+                                Surface(
+                                    color = if (sel) accent else Color.White.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f).clickable { onToggleEffectFlag(flag) }
+                                ) {
+                                    Text(
+                                        fxName,
+                                        color = if (sel) Color.Black else Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Real Modal Bottom Sheet for the 3-dots menu (with Speed, Pitch, Effects, Actions)
@@ -735,6 +910,7 @@ private fun SpotifyNormalPlayer(
     formatMs: (Long) -> String,
     onSetSubView: (PlayerSubView) -> Unit,
     onOpenMoreModal: () -> Unit,
+    onOpenFxModal: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeekDrag: (Float) -> Unit,
@@ -806,6 +982,7 @@ private fun SpotifyNormalPlayer(
                     positionMs = state.player.positionMs,
                     activeIndex = activeLyricIndex,
                     isPlaying = state.player.isPlaying,
+                    playbackSpeed = state.player.eq.speed,
                     showTranslations = true,
                     cardColor = if (state.lyricsLiquidBg) Color.Transparent else lyricsCardColor,
                     isGlass = false,
@@ -888,6 +1065,21 @@ private fun SpotifyNormalPlayer(
                 SpotifyDevicesIcon(tint = Color.White.copy(alpha = 0.88f), size = 21.dp)
             }
             Spacer(Modifier.weight(1f))
+            val fxActive = state.player.eq.effectMask != 0 || kotlin.math.abs(state.player.eq.speed - 1f) >= 0.01f || kotlin.math.abs(state.player.eq.pitchSemitones) >= 0.05f
+            Box {
+                IconButton(onClick = onOpenFxModal, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Speed,
+                        contentDescription = "Speed & FX",
+                        tint = if (fxActive) accent else Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                if (fxActive) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(6.dp).clip(CircleShape).background(accent))
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             IconButton(onClick = onShare, modifier = Modifier.size(34.dp)) {
                 SpotifyShareIcon(tint = Color.White.copy(alpha = 0.85f), size = 20.dp)
             }
@@ -921,6 +1113,7 @@ private fun SpotifyNormalPlayer(
                             isActive = realIdx == activeLyricIndex,
                             isPast = realIdx < activeLyricIndex,
                             isPlaying = state.player.isPlaying,
+                            playbackSpeed = state.player.eq.speed,
                             fontSize = 19.sp,
                             fontWeight = if (realIdx == activeLyricIndex) FontWeight.ExtraBold else FontWeight.Bold,
                             maxLines = 2,
@@ -1014,6 +1207,7 @@ private fun AppleMusic2026Player(
     formatMs: (Long) -> String,
     onSetSubView: (PlayerSubView) -> Unit,
     onOpenMoreModal: () -> Unit,
+    onOpenFxModal: () -> Unit,
     onToggleTranslations: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -1159,6 +1353,7 @@ private fun AppleMusic2026Player(
                                 positionMs = state.player.positionMs,
                                 activeIndex = activeLyricIndex,
                                 isPlaying = state.player.isPlaying,
+                                playbackSpeed = state.player.eq.speed,
                                 showTranslations = showTranslations,
                                 cardColor = Color.Transparent,
                                 isGlass = true,
@@ -1279,6 +1474,17 @@ private fun AppleMusic2026Player(
                 ) {
                     AppleAirPlayIcon(tint = Color.White.copy(alpha = 0.82f), size = 22.dp)
                 }
+                val appleFxOn = state.player.eq.effectMask != 0 || kotlin.math.abs(state.player.eq.speed - 1f) >= 0.01f || kotlin.math.abs(state.player.eq.pitchSemitones) >= 0.05f
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (appleFxOn) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                        .springBounceClick { onOpenFxModal() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Speed, contentDescription = "Speed & FX", tint = if (appleFxOn) accent else Color.White.copy(alpha = 0.82f), modifier = Modifier.size(21.dp))
+                }
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -1309,6 +1515,7 @@ private fun TidalNowPlayingPlayer(
     formatMs: (Long) -> String,
     onSetSubView: (PlayerSubView) -> Unit,
     onOpenMoreModal: () -> Unit,
+    onOpenFxModal: () -> Unit,
     onOpenDevicesModal: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeekDrag: (Float) -> Unit,
@@ -1388,6 +1595,7 @@ private fun TidalNowPlayingPlayer(
                         positionMs = state.player.positionMs,
                         activeIndex = activeLyricIndex,
                         isPlaying = state.player.isPlaying,
+                        playbackSpeed = state.player.eq.speed,
                         showTranslations = true,
                         cardColor = if (state.lyricsLiquidBg) Color.Transparent else Color.Black.copy(alpha = 0.25f),
                         isGlass = true,
@@ -1575,8 +1783,8 @@ private fun TidalNowPlayingPlayer(
                 TidalCircleContentBtn(subView == PlayerSubView.QUEUE, {
                     onSetSubView(if (subView == PlayerSubView.QUEUE) PlayerSubView.ART else PlayerSubView.QUEUE)
                 }) { TidalLinesQueueIcon(tint = Color.White, size = 20.dp) }
-                TidalCircleContentBtn(state.player.eq.effectMask != 0 || state.player.eq.speed != 1f, {
-                    onOpenMoreModal()
+                TidalCircleContentBtn(state.player.eq.effectMask != 0 || state.player.eq.speed != 1f || kotlin.math.abs(state.player.eq.pitchSemitones) >= 0.05f, {
+                    onOpenFxModal()
                 }) { TidalSparklesIcon(tint = Color.White, size = 20.dp) }
                 TidalCircleContentBtn(subView == PlayerSubView.LYRICS, {
                     onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS)
@@ -1615,6 +1823,7 @@ private fun FullLyricsPanel(
     positionMs: Long,
     activeIndex: Int,
     isPlaying: Boolean,
+    playbackSpeed: Float = 1f,
     showTranslations: Boolean,
     cardColor: Color,
     isGlass: Boolean,
@@ -1698,6 +1907,7 @@ private fun FullLyricsPanel(
                             isActive = isActive,
                             isPast = isPast,
                             isPlaying = isPlaying,
+                            playbackSpeed = playbackSpeed,
                             fontSize = if (isGlass) 31.sp else 26.sp,
                             fontWeight = FontWeight.ExtraBold,
                             // Prevent double-alpha multiplication with Column's targetAlpha!

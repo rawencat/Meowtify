@@ -221,6 +221,7 @@ fun WordByWordLyricText(
     fontWeight: FontWeight = FontWeight.Bold,
     maxLines: Int = Int.MAX_VALUE,
     isPlaying: Boolean = true,
+    playbackSpeed: Float = 1f,
     inactiveColor: Color = if (isPast) Color.White.copy(alpha = 0.64f) else Color.White.copy(alpha = 0.46f),
     modifier: Modifier = Modifier
 ) {
@@ -238,21 +239,22 @@ fun WordByWordLyricText(
         return
     }
 
-    // Smooth 60/120fps local clock strictly scoped to the 1 active line (zero parent recomposition!)
+    // Smooth 60/120fps local clock strictly scoped to the active line and scaled by playbackSpeed
+    val safeSpeed = playbackSpeed.coerceIn(0.5f, 2.0f)
     var smoothPosMs by remember(line.timeMs) { mutableLongStateOf(positionMs) }
     var anchorSysMs by remember(line.timeMs, positionMs) { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
     LaunchedEffect(positionMs) {
         smoothPosMs = positionMs
         anchorSysMs = android.os.SystemClock.uptimeMillis()
     }
-    LaunchedEffect(isPlaying, line.timeMs, anchorSysMs) {
+    LaunchedEffect(isPlaying, line.timeMs, anchorSysMs, safeSpeed) {
         if (!isPlaying) return@LaunchedEffect
         val basePos = positionMs
         val baseWall = anchorSysMs
         while (true) {
             withFrameMillis {
-                val delta = (android.os.SystemClock.uptimeMillis() - baseWall).coerceIn(0L, 450L)
-                smoothPosMs = basePos + delta
+                val elapsedWall = (android.os.SystemClock.uptimeMillis() - baseWall).coerceIn(0L, 450L)
+                smoothPosMs = basePos + (elapsedWall * safeSpeed).toLong()
             }
         }
     }

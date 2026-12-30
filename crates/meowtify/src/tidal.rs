@@ -235,7 +235,9 @@ impl Desk {
         let vol_w = 96f32.min((right_tools_w - badge_w - 120.).max(64.));
         let vx = badge_r.left() - vol_w - 12. - a.left();
         self.volume(ui, sub(a, vx, 21., vol_w, 34.));
-        let mut tx = vx - 40.;
+        let mut tx = vx - 38.;
+        self.pitch_bar_button(ui, sub(a, tx, 21., 34., 34.));
+        tx -= 36.;
         if icon(ui, "tidal-devices", sub(a, tx, 21., 34., 34.), Icon::Connect, tr("Devices"), self.v.pane == Pane::Connect) {
             self.flip(Pane::Connect);
         }

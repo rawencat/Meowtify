@@ -248,6 +248,10 @@ struct StreamQueue {
     tempo: Tempo,
     /// Frames since `tempo` began.
     played: u64,
+    /// Speed-scaled source frames elapsed since `tempo` began (keeps lyrics & scrubber synced at any speed).
+    played_src: f64,
+    /// Active varispeed multiplier applied by the background resampler.
+    speed_rate: f64,
     /// While a seek for a live timing edit is decoding, keep the old audio audible.
     retiming: bool,
     joined: bool,
@@ -288,6 +292,7 @@ impl StreamQueue {
         }
         self.tempo = tempo;
         self.played = 0;
+        self.played_src = 0.0;
         self.eof = false;
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
@@ -321,6 +326,8 @@ impl Song {
                 generation: 0,
                 tempo: Tempo::normal(0),
                 played: 0,
+                played_src: 0.0,
+                speed_rate: 1.0,
                 retiming: false,
                 joined: false,
                 phrase: None,
@@ -337,7 +344,9 @@ impl Song {
         let low = q.samples.data.len() * 3 / 4;
         let before = q.samples.len();
         let count = q.samples.take(out);
-        q.played += (count / channels) as u64;
+        let frames = (count / channels) as u64;
+        q.played += frames;
+        q.played_src += frames as f64 * q.speed_rate;
         if before > low && q.samples.len() <= low {
             self.wake.notify_one();
         }
@@ -396,7 +405,7 @@ impl Mix {
         }
     }
     fn position(&self) -> u64 {
-        self.shown().queue.lock().map_or(0, |q| q.tempo.position(q.played) as u64)
+        self.shown().queue.lock().map_or(0, |q| q.tempo.position(q.played_src as u64) as u64)
     }
     fn is_over(&self) -> bool {
         // A song that follows without a pause takes over with the next buffer.
@@ -766,6 +775,7 @@ impl Output {
                 }
             })
             .ok_or("audio output device unavailable")?;
+        #[allow(unused_mut)]
         let mut config = device
             .default_output_config()
             .map_err(|e| format!("default output config: {e}"))?
@@ -1183,6 +1193,15 @@ impl Player {
                 fade = 0.;
             }
             mix.level = level_eq.level();
+            let cur_spd = level_eq.speed() as f64;
+            if let Ok(mut sq) = mix.song.queue.lock() {
+                sq.speed_rate = cur_spd;
+            }
+            if let Some(next) = mix.next.as_mut() {
+                if let Ok(mut nq) = next.song.queue.lock() {
+                    nq.speed_rate = cur_spd;
+                }
+            }
             let count = mix.fill(&mut output[..wanted * out_ch], &mut blender);
             let mut join = std::mem::replace(&mut edits, mix.edits) != mix.edits;
             // A handover publishes the incoming position and overlap together.
