@@ -1,0 +1,365 @@
+package com.mystify.mobile
+
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mystify.mobile.data.AppTab
+import com.mystify.mobile.data.EqConfig
+import com.mystify.mobile.data.LibrarySort
+import com.mystify.mobile.data.OfflineRepository
+import com.mystify.mobile.ui.components.BottomNavBar
+import com.mystify.mobile.ui.components.MiniPlayerBar
+import com.mystify.mobile.ui.screens.DownloadsScreen
+import com.mystify.mobile.ui.screens.FirstSetupLoginModal
+import com.mystify.mobile.ui.screens.HomeScreen
+import com.mystify.mobile.ui.screens.LibraryScreen
+import com.mystify.mobile.ui.screens.ListeningStatsScreen
+import com.mystify.mobile.ui.screens.NowPlayingSheet
+import com.mystify.mobile.ui.screens.PlaylistDetailScreen
+import com.mystify.mobile.ui.screens.ProfileSideDrawer
+import com.mystify.mobile.ui.screens.SearchScreen
+import com.mystify.mobile.ui.screens.SettingsScreen
+import com.mystify.mobile.ui.theme.MystifyColors
+import com.mystify.mobile.ui.theme.MystifyTheme
+
+class MainActivity : ComponentActivity() {
+    private lateinit var repository: OfflineRepository
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
+        super.onCreate(savedInstanceState)
+        repository = OfflineRepository(applicationContext)
+
+        setContent {
+            val state by repository.state.collectAsState()
+            MystifyTheme(accentPreset = state.accentPreset, uiStyle = state.uiStyle) {
+                MystifyMobileApp(repository = repository)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (::repository.isInitialized) {
+            repository.release()
+        }
+    }
+}
+
+@Composable
+private fun MystifyMobileApp(repository: OfflineRepository) {
+    val state by repository.state.collectAsState()
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
+    var openCollectionUri by remember { mutableStateOf<String?>(null) }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showProfileDrawer by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
+    var loginModalDismissed by remember { mutableStateOf(false) }
+    var forceShowLoginModal by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        repository.clearStatusMessage()
+    }
+
+    // Back navigation stack: NowPlaying -> Drawer -> Stats -> Settings -> Playlist -> Home -> Exit
+    BackHandler(
+        enabled = showNowPlaying || showProfileDrawer || showStats || showSettings || openCollectionUri != null || selectedTab != AppTab.HOME
+    ) {
+        when {
+            showNowPlaying -> showNowPlaying = false
+            showProfileDrawer -> showProfileDrawer = false
+            showStats -> showStats = false
+            showSettings -> showSettings = false
+            openCollectionUri != null -> openCollectionUri = null
+            selectedTab != AppTab.HOME -> selectedTab = AppTab.HOME
+        }
+    }
+
+    val openCollection = openCollectionUri?.let { uri -> state.collections.find { it.uri == uri } }
+    val currentTrack = state.currentTrack()
+
+    val openPlaylist: (String) -> Unit = { uri ->
+        showSettings = false
+        showStats = false
+        showProfileDrawer = false
+        openCollectionUri = uri
+        repository.loadRealCollectionTracks(uri)
+    }
+
+    val eqPresetList = remember { EqConfig.PRESETS.keys.toList() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MystifyColors.Background)
+    ) {
+        // Main content area
+        when {
+            showStats -> ListeningStatsScreen(
+                stats = state.stats,
+                onBack = { showStats = false }
+            )
+
+            showSettings -> SettingsScreen(
+                state = state,
+                onBack = { showSettings = false },
+                onUpdateConfig = { repository.updateDownloadConfig(it) },
+                onSelectAccent = { repository.setAccentPreset(it) },
+                onSelectUiStyle = { repository.setUiStyle(it) },
+                onSetEqPreset = { repository.setEqPreset(it) },
+                onSetEqEnabled = { repository.setEqEnabled(it) },
+                onSetEqBand = { idx, gain -> repository.setEqBand(idx, gain) },
+                onToggleGridView = { repository.toggleLibraryGridView() },
+                onStartSpotifyLogin = {
+                    showSettings = false
+                    forceShowLoginModal = true
+                    repository.startSpotifyDeviceLogin()
+                },
+                onLogoutSpotify = { repository.logoutSpotify() },
+                onRefreshLibrary = { repository.refreshRealLibrary() },
+                onClearCache = { repository.clearCache() },
+                onClearAllDownloads = { repository.clearAllDownloads() }
+            )
+
+            openCollection != null -> PlaylistDetailScreen(
+                collection = openCollection,
+                state = state,
+                onBack = { openCollectionUri = null },
+                onPlayTrack = { track ->
+                    repository.playTrack(
+                        trackUri = track.uri,
+                        contextUris = openCollection.trackUris,
+                        contextLabel = openCollection.title,
+                        contextUri = openCollection.uri
+                    )
+                },
+                onPlayAll = { shuffle ->
+                    val playable = state.tracksFor(openCollection).filter { state.canPlay(it) }
+                    val pick = if (shuffle) playable.randomOrNull() else playable.firstOrNull()
+                    if (pick != null) {
+                        repository.playTrack(
+                            trackUri = pick.uri,
+                            contextUris = openCollection.trackUris,
+                            contextLabel = openCollection.title,
+                            contextUri = openCollection.uri
+                        )
+                    }
+                },
+                onToggleCollectionDownload = { repository.toggleCollectionDownload(openCollection.uri) },
+                onCancelDownload = { repository.cancelActiveDownload() },
+                onToggleTrackDownload = { track -> repository.toggleTrackDownload(track.uri) },
+                onToggleLike = { track -> repository.toggleLike(track.uri) },
+                onGoToDownloads = {
+                    openCollectionUri = null
+                    selectedTab = AppTab.DOWNLOADS
+                }
+            )
+
+            else -> when (selectedTab) {
+                AppTab.HOME -> HomeScreen(
+                    state = state,
+                    onOpenCollection = { openPlaylist(it.uri) },
+                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
+                    onToggleOfflineMode = {
+                        repository.updateDownloadConfig { it.copy(forceOfflineMode = !it.forceOfflineMode) }
+                    },
+                    onSelectAccent = { repository.setAccentPreset(it) },
+                    onOpenSettings = { showSettings = true },
+                    onOpenProfileDrawer = { showProfileDrawer = true }
+                )
+
+                AppTab.SEARCH -> SearchScreen(
+                    state = state,
+                    onPlayTrack = { repository.playTrack(it.uri) },
+                    onToggleDownload = { repository.toggleTrackDownload(it.uri) },
+                    onToggleLike = { repository.toggleLike(it.uri) },
+                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS }
+                )
+
+                AppTab.LIBRARY -> LibraryScreen(
+                    state = state,
+                    onOpenCollection = { openPlaylist(it.uri) },
+                    onSetFilter = { repository.setLibraryFilter(it) },
+                    onCycleSort = {
+                        val next = when (state.librarySort) {
+                            LibrarySort.RECENTS -> LibrarySort.ALPHABETICAL
+                            LibrarySort.ALPHABETICAL -> LibrarySort.DOWNLOADED
+                            LibrarySort.DOWNLOADED -> LibrarySort.RECENTS
+                        }
+                        repository.setLibrarySort(next)
+                    },
+                    onToggleGridView = { repository.toggleLibraryGridView() },
+                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
+                    onOpenSettings = { showSettings = true },
+                    onOpenProfileDrawer = { showProfileDrawer = true }
+                )
+
+                AppTab.DOWNLOADS -> DownloadsScreen(
+                    state = state,
+                    onUpdateConfig = { repository.updateDownloadConfig(it) },
+                    onToggleCollectionDownload = { repository.toggleCollectionDownload(it.uri) },
+                    onOpenCollection = { openPlaylist(it.uri) },
+                    onCancelActiveDownload = { repository.cancelActiveDownload() },
+                    onClearAllDownloads = { repository.clearAllDownloads() },
+                    onStartSpotifyLogin = {
+                        forceShowLoginModal = true
+                        repository.startSpotifyDeviceLogin()
+                    },
+                    onLogoutSpotify = { repository.logoutSpotify() },
+                    onRefreshLibrary = { repository.refreshRealLibrary() }
+                )
+            }
+        }
+
+        // Docked swipe-dismissible Mini Player + Bottom Navigation Bar
+        Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+            if (currentTrack != null && !showNowPlaying) {
+                val progress = if (currentTrack.durationMs > 0) {
+                    state.player.positionMs.toFloat() / currentTrack.durationMs.toFloat()
+                } else 0f
+                MiniPlayerBar(
+                    track = currentTrack,
+                    isPlaying = state.player.isPlaying,
+                    progress = progress,
+                    isOffline = state.isOffline,
+                    onOpenNowPlaying = { showNowPlaying = true },
+                    onTogglePlay = { repository.togglePlayPause() },
+                    onToggleLike = { repository.toggleLike(currentTrack.uri) },
+                    onDismiss = { repository.dismissLastPlayback() }
+                )
+            }
+            BottomNavBar(
+                selectedTab = selectedTab,
+                isOffline = state.isOffline,
+                hasActiveDownload = state.activeDownload != null,
+                onSelect = { tab ->
+                    showSettings = false
+                    showStats = false
+                    openCollectionUri = null
+                    selectedTab = tab
+                }
+            )
+        }
+
+        // Snackbar above mini player + gesture bar
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 128.dp)
+        )
+
+        // Profile Side Drawer (Image 1: PFP, Stats, Friends, Messages/Chats)
+        AnimatedVisibility(
+            visible = showProfileDrawer,
+            enter = fadeIn() + slideInHorizontally(initialOffsetX = { -it }),
+            exit = fadeOut() + slideOutHorizontally(targetOffsetX = { -it })
+        ) {
+            ProfileSideDrawer(
+                state = state,
+                onDismiss = { showProfileDrawer = false },
+                onOpenStats = {
+                    showProfileDrawer = false
+                    showStats = true
+                },
+                onOpenRecents = {
+                    showProfileDrawer = false
+                    openCollectionUri = null
+                    selectedTab = AppTab.HOME
+                },
+                onOpenSettings = {
+                    showProfileDrawer = false
+                    showSettings = true
+                },
+                onOpenLogin = {
+                    showProfileDrawer = false
+                    forceShowLoginModal = true
+                },
+                onSendChatMessage = { threadId, text -> repository.sendChatMessage(threadId, text) }
+            )
+        }
+
+        // Full-Screen Now Playing Sheet (Spotify Normal OR Apple Music 2026)
+        AnimatedVisibility(
+            visible = showNowPlaying && currentTrack != null,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            if (currentTrack != null) {
+                NowPlayingSheet(
+                    state = state,
+                    track = currentTrack,
+                    onDismiss = { showNowPlaying = false },
+                    onTogglePlay = { repository.togglePlayPause() },
+                    onSeek = { repository.seekTo(it) },
+                    onSetVolume = { repository.setVolume(it) },
+                    onPrev = { repository.skipPrev() },
+                    onNext = { repository.skipNext() },
+                    onToggleShuffle = { repository.toggleShuffle() },
+                    onCycleRepeat = { repository.cycleRepeat() },
+                    onToggleLike = { repository.toggleLike(currentTrack.uri) },
+                    onToggleDownload = { repository.toggleTrackDownload(currentTrack.uri) },
+                    onPlayTrack = { repository.playTrack(it.uri) },
+                    onRemoveFromQueue = { repository.removeFromQueue(it) },
+                    onUndoRemoveQueue = { repository.undoRemoveFromQueue() },
+                    onCycleEq = {
+                        val idx = eqPresetList.indexOf(state.player.eq.preset)
+                        repository.setEqPreset(eqPresetList[(idx + 1) % eqPresetList.size])
+                    },
+                    onCycleSleepTimer = { repository.cycleSleepTimer() }
+                )
+            }
+        }
+
+        // First-setup Spotify Device-Code Login Modal (opens Spotify app directly if installed)
+        val shouldShowLogin = (forceShowLoginModal && !state.auth.loggedIn) ||
+            (state.auth.sessionChecked && !state.auth.loggedIn && !loginModalDismissed)
+        if (shouldShowLogin) {
+            FirstSetupLoginModal(
+                auth = state.auth,
+                onStartLogin = { repository.startSpotifyDeviceLogin() },
+                onSkipOffline = {
+                    loginModalDismissed = true
+                    forceShowLoginModal = false
+                }
+            )
+        }
+    }
+}

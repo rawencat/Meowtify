@@ -1,2 +1,8 @@
 /target/
 /dist/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/app/src/main/jniLibs/arm64-v8a/*.so
+crates/mystify-android/target/

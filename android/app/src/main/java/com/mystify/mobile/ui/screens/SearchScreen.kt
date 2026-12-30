@@ -1,0 +1,212 @@
+package com.mystify.mobile.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mystify.mobile.data.MystifyUiState
+import com.mystify.mobile.data.Track
+import com.mystify.mobile.ui.components.OfflineBanner
+import com.mystify.mobile.ui.components.TrackRow
+import com.mystify.mobile.ui.theme.MystifyColors
+
+private data class BrowseCategory(val title: String, val c1: Long, val c2: Long, val query: String)
+
+@Composable
+fun SearchScreen(
+    state: MystifyUiState,
+    onPlayTrack: (Track) -> Unit,
+    onToggleDownload: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit,
+    onGoToDownloads: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+
+    val categories = remember {
+        listOf(
+            BrowseCategory("Night Drive", 0xFF1DB954, 0xFF0E4D2E, "night"),
+            BrowseCategory("Lo-Fi & Focus", 0xFF00B4D8, 0xFF023E8A, "lofi"),
+            BrowseCategory("Synthwave", 0xFF9B5DE5, 0xFF3C096C, "synth"),
+            BrowseCategory("After Hours", 0xFFFF6B6B, 0xFF591C21, "kairo"),
+            BrowseCategory("Local Vault", 0xFF6C757D, 0xFF212529, "local"),
+            BrowseCategory("Downloaded", 0xFF48C6A9, 0xFF164A41, "downloaded")
+        )
+    }
+
+    val results = remember(query, state.tracks) {
+        val q = query.trim().lowercase()
+        when {
+            q.isEmpty() -> emptyList()
+            q == "downloaded" -> state.tracks.values.filter { it.downloaded || it.isLocal }
+            else -> state.tracks.values.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artistNames.lowercase().contains(q) ||
+                    it.albumName.lowercase().contains(q)
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MystifyColors.Background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(
+            top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
+            bottom = 140.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+        )
+    ) {
+        item {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Text(
+                    text = "Search",
+                    color = MystifyColors.TextPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Songs, artists, or 'downloaded'") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = Color.Black)
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Color.Black)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        focusedTextColor = Color.Black,
+                        unfocusedTextColor = Color.Black,
+                        focusedPlaceholderColor = Color.DarkGray,
+                        unfocusedPlaceholderColor = Color.DarkGray
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        if (state.isOffline) {
+            item {
+                OfflineBanner(
+                    downloadedCount = state.downloadedTracksCount,
+                    totalCount = state.totalTracksCount,
+                    isForced = state.downloadConfig.forceOfflineMode,
+                    onGoToDownloads = onGoToDownloads,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
+        if (query.isBlank()) {
+            item {
+                Text(
+                    text = "Browse all",
+                    color = MystifyColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+            item {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    categories.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { cat ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(92.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Brush.linearGradient(listOf(Color(cat.c1), Color(cat.c2))))
+                                        .clickable { query = cat.query }
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = cat.title,
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Text(
+                    text = if (results.isEmpty()) "No matching tracks" else "${results.size} results",
+                    color = MystifyColors.TextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+            items(results, key = { it.uri }) { track ->
+                TrackRow(
+                    track = track,
+                    isCurrent = state.player.currentTrackUri == track.uri,
+                    isOffline = state.isOffline,
+                    onPlay = { onPlayTrack(track) },
+                    onToggleDownload = { onToggleDownload(track) },
+                    onToggleLike = { onToggleLike(track) }
+                )
+            }
+        }
+    }
+}

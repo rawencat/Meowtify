@@ -31,8 +31,17 @@ const OLD: &str = "rustify";
 const PREVIOUS: &str = "stopify";
 const NAMES: [&str; 3] = ["mystify", PREVIOUS, OLD];
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static OVERRIDE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Overrides the app data directory (used on Android where `filesDir` is passed from Java/Kotlin).
+pub fn set_data_dir(dir: PathBuf) {
+    let _ = OVERRIDE_DIR.set(dir);
+}
 
 pub fn data_dir() -> PathBuf {
+    if let Some(dir) = OVERRIDE_DIR.get() {
+        return dir.clone();
+    }
     system_dir(NAMES[ACTIVE.load(Ordering::Relaxed)])
 }
 

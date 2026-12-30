@@ -1,0 +1,1451 @@
+package com.mystify.mobile.data
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class MystifyUiState(
+    val tracks: Map<String, Track> = emptyMap(),
+    val collections: List<PlaylistCollection> = emptyList(),
+    val downloadConfig: DownloadConfig = DownloadConfig(),
+    val hasNetworkConnection: Boolean = true,
+    val activeDownload: DownloadTask? = null,
+    val player: PlayerSnapshot = PlayerSnapshot(),
+    val accentPreset: AccentPreset = AccentPreset.SPOTIFY_GREEN,
+    val uiStyle: UiStyle = UiStyle.SPOTIFY,
+    val libraryFilter: LibraryFilter = LibraryFilter.ALL,
+    val librarySort: LibrarySort = LibrarySort.RECENTS,
+    val libraryGridView: Boolean = false,
+    val statusMessage: String? = null,
+    val auth: AuthInfo = AuthInfo(),
+    val isLoadingLibrary: Boolean = false,
+    val isLoadingCollection: Boolean = false,
+    val recentCollectionUris: List<String> = emptyList(),
+    val pinnedStorageBytes: Long = 0L,
+    val friends: List<FriendActivityItem> = emptyList(),
+    val chats: List<ChatThread> = emptyList(),
+    val stats: ListeningStats = ListeningStats(),
+    val lastPlaybackDismissed: Boolean = false
+) {
+    /** Top 4 recently opened playlists (falls back to first 4 library items). */
+    val recentFourCollections: List<PlaylistCollection>
+        get() {
+            val byUri = collections.associateBy { it.uri }
+            val ordered = recentCollectionUris.mapNotNull { byUri[it] }
+            return (ordered + collections).distinctBy { it.uri }.take(4)
+        }
+
+    val isOffline: Boolean
+        get() = !hasNetworkConnection || downloadConfig.forceOfflineMode
+
+    val totalTracksCount: Int
+        get() = if (tracks.isNotEmpty()) tracks.size else collections.sumOf { it.knownTotalCount }
+
+    val downloadedTracksCount: Int
+        get() = if (tracks.isNotEmpty()) {
+            tracks.values.count { it.downloaded || it.isLocal }
+        } else {
+            collections.sumOf { it.knownDownloadedCount }
+        }
+
+    val usedStorageMb: Float
+        get() = pinnedStorageBytes / (1024f * 1024f)
+
+    fun tracksFor(collection: PlaylistCollection): List<Track> =
+        collection.trackUris.mapNotNull { tracks[it] }
+
+    fun downloadedCountFor(collection: PlaylistCollection): Int =
+        if (collection.trackUris.isNotEmpty()) {
+            tracksFor(collection).count { it.downloaded || it.isLocal }
+        } else {
+            collection.knownDownloadedCount
+        }
+
+    fun totalCountFor(collection: PlaylistCollection): Int =
+        if (collection.trackUris.isNotEmpty()) {
+            collection.trackUris.size
+        } else {
+            collection.knownTotalCount
+        }
+
+    fun canPlay(track: Track): Boolean =
+        !isOffline || track.downloaded || track.isLocal
+
+    fun currentTrack(): Track? =
+        if (lastPlaybackDismissed) null else player.currentTrackUri?.let { tracks[it] }
+}
+
+class OfflineRepository(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val configFile = File(context.filesDir, "download_config.json")
+    private val recentsFile = File(context.filesDir, "recents.json")
+    private val uiPrefsFile = File(context.filesDir, "ui_prefs.json")
+    private val lastPlaybackFile = File(context.filesDir, "last_playback.json")
+    private val statsFile = File(context.filesDir, "listening_stats.json")
+    private val chatsFile = File(context.filesDir, "chats.json")
+    private val eqFile = File(context.filesDir, "eq.json")
+
+    private val _state = MutableStateFlow(MystifyUiState())
+    val state: StateFlow<MystifyUiState> = _state.asStateFlow()
+
+    private var downloadJob: Job? = null
+    private var playbackJob: Job? = null
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private val playCounts = mutableMapOf<String, Int>()
+    private val artistCounts = mutableMapOf<String, Int>()
+    private var totalPlays = 0
+    private var totalMinutes = 0
+
+    init {
+        MystifyNative.initAndroidContext(context.applicationContext)
+        MystifyNative.initDataDir(context.filesDir.absolutePath)
+        CoverImageCache.init(context.applicationContext)
+        PageCache.init(context.applicationContext)
+
+        val savedConfig = loadConfig()
+        val savedRecents = loadRecents()
+        val savedUiStyle = loadUiStyle()
+        val savedEq = loadEq()
+        val savedLast = loadLastPlayback()
+        loadStats()
+        val savedChats = loadChats()
+        val pinnedBytes = runCatching { MystifyNative.pinnedSizeBytes() }.getOrDefault(0L)
+
+        // Restore cached library immediately with NO mock data flash
+        val cachedLibRaw = PageCache.get("library_v3")
+        val initialTracks = mutableMapOf<String, Track>()
+        if (savedLast != null) {
+            initialTracks[savedLast.first.uri] = savedLast.first
+        }
+
+        _state.value = MystifyUiState(
+            tracks = initialTracks,
+            downloadConfig = savedConfig,
+            hasNetworkConnection = checkCurrentNetwork(),
+            uiStyle = savedUiStyle,
+            recentCollectionUris = savedRecents,
+            pinnedStorageBytes = pinnedBytes,
+            chats = savedChats,
+            stats = buildStatsSnapshot(),
+            player = PlayerSnapshot(
+                currentTrackUri = savedLast?.first?.uri,
+                contextLabel = savedLast?.second ?: "Liked Songs",
+                positionMs = savedLast?.third ?: 0L,
+                isPlaying = false,
+                eq = savedEq
+            )
+        )
+
+        if (cachedLibRaw != null) {
+            applyLibraryJson(cachedLibRaw, showToast = false)
+        }
+
+        MystifyNative.setAudioQuality(savedConfig.quality.ordinal)
+        registerConnectivityMonitor()
+        startPlaybackTicker()
+        restoreSpotifySession()
+    }
+
+    private fun restoreSpotifySession() {
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.restoreSession()
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            if (obj != null && obj.optBoolean("logged_in", false)) {
+                val user = obj.optString("username").ifBlank { "Spotify User" }
+                _state.update {
+                    it.copy(
+                        auth = AuthInfo(
+                            loggedIn = true,
+                            username = user,
+                            displayName = user,
+                            sessionChecked = true
+                        )
+                    )
+                }
+                // Apply saved EQ right away on the spawned player
+                val eq = _state.value.player.eq
+                applyNativeEq(eq)
+                loadProfile()
+                refreshRealLibrary()
+                loadFriends()
+            } else {
+                _state.update {
+                    it.copy(auth = it.auth.copy(sessionChecked = true, loggedIn = false))
+                }
+            }
+        }
+    }
+
+    fun loadProfile() {
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.loadProfile()
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
+            if (obj.has("error")) return@launch
+            val display = obj.optString("display_name").ifBlank { obj.optString("username") }
+            val avatar = obj.optString("avatar_url").takeIf { it.isNotBlank() }
+            _state.update { s ->
+                s.copy(
+                    auth = s.auth.copy(
+                        displayName = display.ifBlank { s.auth.displayName },
+                        avatarUrl = avatar ?: s.auth.avatarUrl
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadFriends() {
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.loadFriends()
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
+            val arr = obj.optJSONArray("friends") ?: return@launch
+            val items = buildList {
+                for (i in 0 until arr.length()) {
+                    val f = arr.getJSONObject(i)
+                    add(
+                        FriendActivityItem(
+                            userName = f.optString("user_name"),
+                            userAvatar = f.optString("user_avatar").takeIf { it.isNotBlank() },
+                            trackTitle = f.optString("track_title"),
+                            artistNames = f.optString("artist_names"),
+                            trackUri = f.optString("track_uri"),
+                            artUrl = f.optString("art_url").takeIf { it.isNotBlank() },
+                            contextName = f.optString("context_name"),
+                            playing = f.optBoolean("playing", false),
+                            timestamp = f.optLong("timestamp", 0L)
+                        )
+                    )
+                }
+            }
+            _state.update { s ->
+                val mergedChats = if (s.chats.isEmpty() && items.isNotEmpty()) {
+                    items.take(8).map { fr ->
+                        ChatThread(
+                            id = "friend:${fr.userName}",
+                            name = fr.userName,
+                            avatarUrl = fr.userAvatar,
+                            lastMessage = "Listening to ${fr.trackTitle} — ${fr.artistNames}",
+                            dateLabel = if (fr.playing) "Now" else "Recent",
+                            sharedTrack = "${fr.trackTitle} — ${fr.artistNames}"
+                        )
+                    }
+                } else s.chats
+                s.copy(friends = items, chats = mergedChats)
+            }
+        }
+    }
+
+    fun sendChatMessage(threadId: String, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val msg = ChatMessage(text = trimmed, fromMe = true, timeLabel = "Now")
+        _state.update { s ->
+            val updated = s.chats.map { th ->
+                if (th.id == threadId) {
+                    th.copy(
+                        lastMessage = trimmed,
+                        dateLabel = "Now",
+                        unreadCount = 0,
+                        messages = th.messages + msg
+                    )
+                } else th
+            }
+            s.copy(chats = updated)
+        }
+        saveChats(_state.value.chats)
+    }
+
+    fun startSpotifyDeviceLogin() {
+        _state.update {
+            it.copy(auth = it.auth.copy(deviceAuth = DeviceAuthState(isLoading = true)))
+        }
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.startDeviceLogin()
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            val err = obj?.optString("error").orEmpty()
+            if (obj == null || err.isNotBlank()) {
+                _state.update {
+                    it.copy(
+                        auth = it.auth.copy(
+                            deviceAuth = DeviceAuthState(error = err.ifBlank { "Could not start Spotify login" })
+                        )
+                    )
+                }
+                return@launch
+            }
+            val deviceCode = obj.optString("device_code")
+            val userCode = obj.optString("user_code")
+            val url = obj.optString("verification_uri_complete").ifBlank { obj.optString("verification_uri") }
+            val intervalMs = (obj.optLong("interval", 5L).coerceAtLeast(2L)) * 1000L
+
+            _state.update {
+                it.copy(
+                    auth = it.auth.copy(
+                        deviceAuth = DeviceAuthState(
+                            isLoading = false,
+                            userCode = userCode,
+                            verificationUrl = url,
+                            deviceCode = deviceCode
+                        )
+                    )
+                )
+            }
+
+            while (isActive) {
+                delay(intervalMs)
+                val pollRaw = MystifyNative.pollDeviceLogin(deviceCode)
+                val poll = runCatching { JSONObject(pollRaw) }.getOrNull() ?: continue
+                when (poll.optString("status")) {
+                    "approved" -> {
+                        val user = poll.optString("username").ifBlank { "Spotify User" }
+                        _state.update {
+                            it.copy(
+                                auth = AuthInfo(
+                                    loggedIn = true,
+                                    username = user,
+                                    displayName = user,
+                                    sessionChecked = true
+                                ),
+                                statusMessage = "Signed in as $user"
+                            )
+                        }
+                        applyNativeEq(_state.value.player.eq)
+                        loadProfile()
+                        refreshRealLibrary()
+                        loadFriends()
+                        return@launch
+                    }
+                    "expired", "denied" -> {
+                        _state.update {
+                            it.copy(
+                                auth = it.auth.copy(
+                                    deviceAuth = DeviceAuthState(error = "Login ${poll.optString("status")}")
+                                )
+                            )
+                        }
+                        return@launch
+                    }
+                    "error" -> {
+                        _state.update {
+                            it.copy(
+                                auth = it.auth.copy(
+                                    deviceAuth = DeviceAuthState(error = poll.optString("error").ifBlank { "Login error" })
+                                )
+                            )
+                        }
+                        return@launch
+                    }
+                }
+            }
+        }
+    }
+
+    fun logoutSpotify() {
+        scope.launch(Dispatchers.IO) {
+            MystifyNative.logout()
+            PageCache.clear()
+            _state.update {
+                it.copy(
+                    auth = AuthInfo(loggedIn = false, sessionChecked = true),
+                    collections = emptyList(),
+                    tracks = emptyMap(),
+                    friends = emptyList(),
+                    statusMessage = "Signed out of Spotify"
+                )
+            }
+        }
+    }
+
+    fun refreshRealLibrary() {
+        scope.launch(Dispatchers.IO) {
+            PageCache.get("library_v3")?.let { cached ->
+                applyLibraryJson(cached, showToast = false)
+            }
+            if (_state.value.isOffline) return@launch
+            _state.update { it.copy(isLoadingLibrary = true) }
+            val raw = MystifyNative.loadLibrary()
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            val cols = obj?.optJSONArray("collections")
+            if (cols != null && cols.length() > 0) {
+                PageCache.put("library_v3", raw)
+                applyLibraryJson(raw, showToast = true)
+            }
+            refreshPinnedBytes()
+            _state.update { it.copy(isLoadingLibrary = false) }
+        }
+    }
+
+    private fun applyLibraryJson(raw: String, showToast: Boolean) {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val cols = obj.optJSONArray("collections") ?: return
+        if (cols.length() == 0) return
+        val parsedCols = mutableListOf<PlaylistCollection>()
+        val existingByUri = _state.value.collections.associateBy { it.uri }
+        for (i in 0 until cols.length()) {
+            val c = cols.getJSONObject(i)
+            val uri = c.optString("uri")
+            val kind = when (c.optString("kind")) {
+                "LIKED_SONGS" -> CollectionKind.LIKED_SONGS
+                "ALBUM" -> CollectionKind.ALBUM
+                else -> CollectionKind.PLAYLIST
+            }
+            val color = c.optLong("color", 0xFF1DB954L) or 0xFF000000L
+            val artUrl = c.optString("art_url").takeIf { it.isNotBlank() }
+            val knownDl = c.optInt("downloaded_count", 0)
+            val knownTotal = c.optInt("total_count", 0)
+            val existing = existingByUri[uri]
+            parsedCols.add(
+                PlaylistCollection(
+                    uri = uri,
+                    title = c.optString("title"),
+                    subtitle = c.optString("subtitle"),
+                    owner = c.optString("owner").ifBlank { "Spotify" },
+                    kind = kind,
+                    artColorStart = color,
+                    artColorEnd = 0xFF121212L,
+                    artUrl = artUrl ?: existing?.artUrl,
+                    trackUris = existing?.trackUris ?: emptyList(),
+                    downloadEnabled = knownDl > 0 || (existing?.downloadEnabled == true),
+                    knownTotalCount = maxOf(knownTotal, existing?.knownTotalCount ?: 0),
+                    knownDownloadedCount = maxOf(knownDl, existing?.knownDownloadedCount ?: 0)
+                )
+            )
+        }
+        _state.update {
+            it.copy(
+                collections = parsedCols,
+                statusMessage = if (showToast) "Synced ${parsedCols.size} items from Spotify" else it.statusMessage
+            )
+        }
+    }
+
+    fun markCollectionOpened(collectionUri: String) {
+        val next = (listOf(collectionUri) + _state.value.recentCollectionUris)
+            .distinct()
+            .take(12)
+        _state.update { it.copy(recentCollectionUris = next) }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = JSONArray()
+                next.forEach { arr.put(it) }
+                recentsFile.writeText(arr.toString())
+            }
+        }
+    }
+
+    fun loadRealCollectionTracks(collectionUri: String) {
+        markCollectionOpened(collectionUri)
+        val cacheKey = "col:$collectionUri"
+        scope.launch(Dispatchers.IO) {
+            val cached = PageCache.get(cacheKey)
+            if (cached != null) {
+                applyCollectionJson(collectionUri, cached)
+            } else {
+                _state.update { it.copy(isLoadingCollection = true) }
+            }
+            if (!_state.value.isOffline && _state.value.auth.loggedIn) {
+                val raw = MystifyNative.loadCollection(collectionUri)
+                val obj = runCatching { JSONObject(raw) }.getOrNull()
+                if (obj?.optJSONArray("tracks") != null) {
+                    PageCache.put(cacheKey, raw)
+                    applyCollectionJson(collectionUri, raw)
+                }
+            }
+            _state.update { it.copy(isLoadingCollection = false) }
+        }
+    }
+
+    private fun applyCollectionJson(collectionUri: String, raw: String) {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val arr = obj.optJSONArray("tracks") ?: return
+        val newTracks = mutableMapOf<String, Track>()
+        val uris = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val t = arr.getJSONObject(i)
+            val uri = t.optString("uri")
+            if (uri.isBlank()) continue
+            val color = t.optLong("color", 0xFF1DB954L) or 0xFF000000L
+            val isLocal = t.optBoolean("is_local", false)
+            // Always verify actual pinned status directly from Rust AudioCache
+            val pinned = isLocal || t.optBoolean("downloaded", false) || MystifyNative.isTrackPinned(uri)
+            val artUrl = t.optString("art_url").takeIf { it.isNotBlank() }
+            val existing = _state.value.tracks[uri]
+            newTracks[uri] = Track(
+                uri = uri,
+                title = t.optString("title"),
+                artistNames = t.optString("artist_names"),
+                albumName = t.optString("album_name"),
+                durationMs = t.optLong("duration_ms", 0L),
+                artColorStart = color,
+                artColorEnd = 0xFF181818L,
+                artUrl = artUrl ?: existing?.artUrl,
+                canvasUrl = existing?.canvasUrl,
+                explicit = t.optBoolean("explicit", false),
+                isLocal = isLocal,
+                downloaded = pinned,
+                liked = existing?.liked ?: (collectionUri == "spotify:collection:tracks"),
+                lyrics = existing?.lyrics ?: emptyList(),
+                rawJson = t.optJSONObject("raw")?.toString() ?: existing?.rawJson
+            )
+            uris.add(uri)
+        }
+        val collectionArtUrl = obj.optString("art_url").takeIf { it.isNotBlank() }
+        val dlCount = newTracks.values.count { it.downloaded || it.isLocal }
+        if (uris.isNotEmpty()) {
+            _state.update { s ->
+                s.copy(
+                    tracks = s.tracks + newTracks,
+                    collections = s.collections.map {
+                        if (it.uri == collectionUri) {
+                            it.copy(
+                                trackUris = uris,
+                                artUrl = collectionArtUrl ?: it.artUrl,
+                                knownTotalCount = uris.size,
+                                knownDownloadedCount = dlCount,
+                                downloadEnabled = dlCount == uris.size
+                            )
+                        } else it
+                    }
+                )
+            }
+        }
+    }
+
+    fun clearCache() {
+        scope.launch(Dispatchers.IO) {
+            CoverImageCache.clear()
+            PageCache.clear()
+            _state.update { it.copy(statusMessage = "Cleared image & page cache") }
+        }
+    }
+
+    private fun refreshPinnedBytes() {
+        val bytes = runCatching { MystifyNative.pinnedSizeBytes() }.getOrDefault(0L)
+        _state.update { it.copy(pinnedStorageBytes = bytes) }
+    }
+
+    private fun checkCurrentNetwork(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun registerConnectivityMonitor() {
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    _state.update { it.copy(hasNetworkConnection = true) }
+                }
+
+                override fun onLost(network: Network) {
+                    val stillOnline = checkCurrentNetwork()
+                    _state.update {
+                        it.copy(
+                            hasNetworkConnection = stillOnline,
+                            statusMessage = if (!stillOnline) "No connection — switched to offline library" else null
+                        )
+                    }
+                }
+            }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, cb)
+            connectivityCallback = cb
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun startPlaybackTicker() {
+        playbackJob?.cancel()
+        var lastNativeError: String? = null
+        var lastObservedUri: String? = null
+        var lastPersistMs = 0L
+        playbackJob = scope.launch {
+            while (isActive) {
+                delay(250L)
+                val snap = _state.value
+                val current = snap.player.currentTrackUri?.let { snap.tracks[it] } ?: continue
+                if (snap.auth.loggedIn && current.rawJson != null) {
+                    val raw = withContext(Dispatchers.IO) { MystifyNative.playerSnapshot() }
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    if (obj != null && obj.optBoolean("active", false)) {
+                        val nativeErr = obj.optString("error").takeIf { it.isNotBlank() && it != "null" }
+                        val errToShow = if (nativeErr != null && nativeErr != lastNativeError) {
+                            lastNativeError = nativeErr
+                            nativeErr
+                        } else null
+
+                        val liveUri = obj.optString("uri")
+                        val liveTitle = obj.optString("title")
+                        val liveArtists = obj.optString("artist_names")
+                        val liveAlbum = obj.optString("album_name")
+                        val liveArtUrl = obj.optString("art_url").takeIf { it.isNotBlank() }
+                        val liveColor = obj.optLong("color", 0xFF455A64L) or 0xFF000000L
+                        val liveDuration = obj.optLong("duration_ms", 0L)
+                        val liveCtxLabel = obj.optString("context_label").takeIf { it.isNotBlank() }
+                        val liveShuffle = obj.optBoolean("shuffle", snap.player.shuffle)
+                        val liveRepeat = when (obj.optString("repeat")) {
+                            "Context" -> RepeatMode.ALL
+                            "Track" -> RepeatMode.ONE
+                            else -> RepeatMode.OFF
+                        }
+                        val posMs = obj.optLong("position_ms", snap.player.positionMs)
+                        val isPlaying = obj.optBoolean("playing", false) && !obj.optBoolean("paused", false)
+                        val trackChanged = liveUri.isNotBlank() && liveUri != lastObservedUri
+
+                        if (trackChanged) {
+                            lastObservedUri = liveUri
+                            lastNativeError = null
+                            loadLyricsForTrack(liveUri)
+                            loadCanvasForTrack(liveUri)
+                            recordPlay(liveTitle.ifBlank { current.title }, liveArtists.ifBlank { current.artistNames })
+                        }
+
+                        _state.update { s ->
+                            val existing = if (liveUri.isNotBlank()) s.tracks[liveUri] else null
+                            val updatedTracks = if (liveUri.isNotBlank() && liveTitle.isNotBlank() &&
+                                (existing == null || (existing.artUrl.isNullOrBlank() && liveArtUrl != null))
+                            ) {
+                                s.tracks + (liveUri to Track(
+                                    uri = liveUri,
+                                    title = liveTitle,
+                                    artistNames = liveArtists,
+                                    albumName = liveAlbum,
+                                    durationMs = if (liveDuration > 0L) liveDuration else (existing?.durationMs ?: 180_000L),
+                                    artColorStart = liveColor,
+                                    artColorEnd = 0xFF181818L,
+                                    artUrl = liveArtUrl ?: existing?.artUrl,
+                                    canvasUrl = existing?.canvasUrl,
+                                    downloaded = existing?.downloaded ?: false,
+                                    liked = existing?.liked ?: false,
+                                    lyrics = existing?.lyrics ?: emptyList(),
+                                    rawJson = existing?.rawJson
+                                ))
+                            } else s.tracks
+
+                            s.copy(
+                                tracks = updatedTracks,
+                                player = s.player.copy(
+                                    currentTrackUri = if (liveUri.isNotBlank()) liveUri else s.player.currentTrackUri,
+                                    contextLabel = liveCtxLabel ?: s.player.contextLabel,
+                                    positionMs = posMs,
+                                    isPlaying = isPlaying || obj.optBoolean("audio_loading", false),
+                                    shuffle = liveShuffle,
+                                    repeatMode = liveRepeat
+                                ),
+                                statusMessage = errToShow ?: s.statusMessage
+                            )
+                        }
+
+                        val now = System.currentTimeMillis()
+                        if (now - lastPersistMs > 4_000L) {
+                            lastPersistMs = now
+                            saveLastPlayback()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadLyricsForTrack(trackUri: String) {
+        if (!_state.value.auth.loggedIn || _state.value.isOffline) return
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.loadLyrics(trackUri)
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
+            val linesArr = obj.optJSONArray("lines") ?: return@launch
+            val parsed = buildList {
+                for (i in 0 until linesArr.length()) {
+                    val item = linesArr.getJSONObject(i)
+                    val words = item.optString("words")
+                    if (words.isBlank()) continue
+                    val sylArr = item.optJSONArray("syllables")
+                    val syllables = buildList {
+                        if (sylArr != null) {
+                            for (j in 0 until sylArr.length()) {
+                                val sy = sylArr.getJSONObject(j)
+                                add(
+                                    LyricSyllable(
+                                        startByte = sy.optInt("start", 0),
+                                        startMs = sy.optLong("start_ms", 0L),
+                                        endMs = if (sy.isNull("end_ms")) null else sy.optLong("end_ms")
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    add(
+                        LyricLine(
+                            timeMs = item.optLong("start_ms", 0L),
+                            text = words,
+                            endMs = if (item.isNull("end_ms")) null else item.optLong("end_ms"),
+                            syllables = syllables,
+                            translation = item.optString("translation").takeIf { it.isNotBlank() && it != "null" },
+                            backgroundWords = item.optString("background_words").takeIf { it.isNotBlank() && it != "null" }
+                        )
+                    )
+                }
+            }
+            if (parsed.isNotEmpty()) {
+                _state.update { s ->
+                    val existing = s.tracks[trackUri] ?: return@update s
+                    s.copy(tracks = s.tracks + (trackUri to existing.copy(lyrics = parsed)))
+                }
+            }
+        }
+    }
+
+    private fun loadCanvasForTrack(trackUri: String) {
+        if (!_state.value.auth.loggedIn || _state.value.isOffline) return
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.loadCanvas(trackUri)
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
+            val url = obj.optString("url").takeIf { it.isNotBlank() } ?: return@launch
+            _state.update { s ->
+                val existing = s.tracks[trackUri] ?: return@update s
+                s.copy(tracks = s.tracks + (trackUri to existing.copy(canvasUrl = url)))
+            }
+        }
+    }
+
+    fun playTrack(
+        trackUri: String,
+        contextUris: List<String>? = null,
+        contextLabel: String? = null,
+        contextUri: String? = null
+    ) {
+        val s = _state.value
+        val track = s.tracks[trackUri] ?: return
+        if (!s.canPlay(track)) {
+            _state.update {
+                it.copy(statusMessage = "\"${track.title}\" is not downloaded for offline playback")
+            }
+            return
+        }
+        if (s.auth.loggedIn && track.rawJson != null) {
+            scope.launch(Dispatchers.IO) {
+                val contextRaw = contextUris?.mapNotNull { s.tracks[it]?.rawJson }
+                if (contextRaw != null && contextRaw.size > 1) {
+                    val startIdx = contextUris.indexOf(trackUri).coerceAtLeast(0)
+                    val arr = JSONArray()
+                    contextRaw.forEach { arr.put(JSONObject(it)) }
+                    MystifyNative.playContextJson(
+                        label = contextLabel ?: s.player.contextLabel,
+                        uri = contextUri ?: "",
+                        tracksJson = arr.toString(),
+                        start = startIdx
+                    )
+                } else {
+                    MystifyNative.playTrackJson(track.rawJson)
+                }
+            }
+        }
+        _state.update { curr ->
+            val newQueue = contextUris
+                ?.filter { it != trackUri }
+                ?: curr.player.queueUris.filter { it != trackUri }
+            curr.copy(
+                lastPlaybackDismissed = false,
+                player = curr.player.copy(
+                    currentTrackUri = trackUri,
+                    contextLabel = contextLabel ?: curr.player.contextLabel,
+                    isPlaying = true,
+                    positionMs = 0L,
+                    queueUris = newQueue
+                )
+            )
+        }
+        loadLyricsForTrack(trackUri)
+        loadCanvasForTrack(trackUri)
+        saveLastPlayback()
+    }
+
+    fun dismissLastPlayback() {
+        _state.update {
+            it.copy(
+                lastPlaybackDismissed = true,
+                player = it.player.copy(isPlaying = false)
+            )
+        }
+        scope.launch(Dispatchers.IO) {
+            MystifyNative.togglePause()
+            runCatching { lastPlaybackFile.delete() }
+        }
+    }
+
+    fun togglePlayPause() {
+        val currentState = _state.value
+        val curTrack = currentState.currentTrack() ?: return
+        if (!currentState.player.isPlaying && !currentState.canPlay(curTrack)) {
+            _state.update { it.copy(statusMessage = "\"${curTrack.title}\" isn't downloaded") }
+            return
+        }
+        if (currentState.auth.loggedIn && curTrack.rawJson != null) {
+            scope.launch(Dispatchers.IO) {
+                val snapRaw = MystifyNative.playerSnapshot()
+                val snapObj = runCatching { JSONObject(snapRaw) }.getOrNull()
+                val nativeUri = snapObj?.optString("uri").orEmpty()
+                if (nativeUri.isBlank()) {
+                    MystifyNative.playTrackJson(curTrack.rawJson)
+                    if (currentState.player.positionMs > 0L) {
+                        delay(200L)
+                        MystifyNative.seekMs(currentState.player.positionMs)
+                    }
+                } else {
+                    MystifyNative.togglePause()
+                }
+            }
+        }
+        _state.update { s ->
+            s.copy(player = s.player.copy(isPlaying = !s.player.isPlaying))
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val s0 = _state.value
+        val cur = s0.currentTrack()
+        if (s0.auth.loggedIn && cur?.rawJson != null) {
+            scope.launch(Dispatchers.IO) { MystifyNative.seekMs(positionMs) }
+        }
+        _state.update { s ->
+            val max = s.currentTrack()?.durationMs ?: 0L
+            s.copy(player = s.player.copy(positionMs = positionMs.coerceIn(0L, max)))
+        }
+    }
+
+    fun setVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        _state.update { it.copy(player = it.player.copy(volume = v)) }
+        scope.launch(Dispatchers.IO) { MystifyNative.setVolume(v) }
+    }
+
+    fun skipNext() {
+        val s0 = _state.value
+        if (s0.auth.loggedIn && s0.currentTrack()?.rawJson != null) {
+            scope.launch(Dispatchers.IO) { MystifyNative.next() }
+        }
+    }
+
+    fun skipPrev() {
+        val s0 = _state.value
+        if (s0.auth.loggedIn && s0.currentTrack()?.rawJson != null) {
+            scope.launch(Dispatchers.IO) { MystifyNative.previous() }
+        }
+    }
+
+    fun toggleShuffle() {
+        if (_state.value.auth.loggedIn) {
+            scope.launch(Dispatchers.IO) { MystifyNative.toggleShuffle() }
+        }
+        _state.update { it.copy(player = it.player.copy(shuffle = !it.player.shuffle)) }
+    }
+
+    fun cycleRepeat() {
+        if (_state.value.auth.loggedIn) {
+            scope.launch(Dispatchers.IO) { MystifyNative.cycleRepeat() }
+        }
+        _state.update { s ->
+            val next = when (s.player.repeatMode) {
+                RepeatMode.OFF -> RepeatMode.ALL
+                RepeatMode.ALL -> RepeatMode.ONE
+                RepeatMode.ONE -> RepeatMode.OFF
+            }
+            s.copy(player = s.player.copy(repeatMode = next))
+        }
+    }
+
+    fun toggleLike(trackUri: String) {
+        val track = _state.value.tracks[trackUri] ?: return
+        val nowLiked = !track.liked
+        _state.update { s ->
+            s.copy(
+                tracks = s.tracks + (trackUri to track.copy(liked = nowLiked)),
+                statusMessage = if (nowLiked) "Saved to Liked Songs" else "Removed from Liked Songs"
+            )
+        }
+        if (_state.value.auth.loggedIn) {
+            scope.launch(Dispatchers.IO) { MystifyNative.setTrackLiked(trackUri, nowLiked) }
+        }
+    }
+
+    fun removeFromQueue(index: Int) {
+        _state.update { s ->
+            val list = s.player.queueUris.toMutableList()
+            if (index !in list.indices) return@update s
+            val removed = list.removeAt(index)
+            s.copy(player = s.player.copy(queueUris = list, lastRemovedQueue = index to removed))
+        }
+    }
+
+    fun undoRemoveFromQueue() {
+        _state.update { s ->
+            val (idx, uri) = s.player.lastRemovedQueue ?: return@update s
+            val list = s.player.queueUris.toMutableList()
+            list.add(idx.coerceIn(0, list.size), uri)
+            s.copy(player = s.player.copy(queueUris = list, lastRemovedQueue = null))
+        }
+    }
+
+    // Real 6-band Equalizer wired to mystify-player::PlayerCommand::SetEqualizer
+    fun setEqPreset(preset: String) {
+        val gains = EqConfig.PRESETS[preset] ?: return
+        val next = _state.value.player.eq.copy(enabled = true, preset = preset, gains = gains)
+        updateEq(next)
+    }
+
+    fun setEqEnabled(enabled: Boolean) {
+        updateEq(_state.value.player.eq.copy(enabled = enabled))
+    }
+
+    fun setEqBand(index: Int, gainDb: Float) {
+        val gains = _state.value.player.eq.gains.toMutableList()
+        if (index !in gains.indices) return
+        gains[index] = gainDb.coerceIn(-6f, 6f)
+        updateEq(_state.value.player.eq.copy(enabled = true, preset = "Custom", gains = gains))
+    }
+
+    private fun updateEq(eq: EqConfig) {
+        _state.update { it.copy(player = it.player.copy(eq = eq)) }
+        scope.launch(Dispatchers.IO) {
+            applyNativeEq(eq)
+            saveEq(eq)
+        }
+    }
+
+    private fun applyNativeEq(eq: EqConfig) {
+        val arr = JSONArray()
+        eq.gains.forEach { arr.put(it.toDouble()) }
+        MystifyNative.setEqualizer(eq.enabled, arr.toString())
+    }
+
+    fun setUiStyle(style: UiStyle) {
+        _state.update { it.copy(uiStyle = style) }
+        scope.launch(Dispatchers.IO) {
+            runCatching { uiPrefsFile.writeText(JSONObject().put("ui_style", style.name).toString()) }
+        }
+    }
+
+    fun cycleSleepTimer() {
+        val next = when (_state.value.player.sleepTimerMinutes) {
+            0 -> 15
+            15 -> 30
+            30 -> 60
+            else -> 0
+        }
+        _state.update {
+            it.copy(
+                player = it.player.copy(sleepTimerMinutes = next),
+                statusMessage = if (next == 0) "Sleep timer off" else "Sleep timer set to $next min"
+            )
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // REAL Offline Downloads (verifies actual Rust AudioCache pinning!)
+    // -----------------------------------------------------------------------
+
+    fun toggleTrackDownload(trackUri: String) {
+        val s = _state.value
+        val track = s.tracks[trackUri] ?: return
+        if (track.downloaded) {
+            scope.launch(Dispatchers.IO) {
+                MystifyNative.removeTrackDownload(trackUri)
+                refreshPinnedBytes()
+            }
+            _state.update { curr ->
+                val updated = curr.tracks + (trackUri to track.copy(downloaded = false, sizeMb = 0f))
+                curr.copy(tracks = updated, statusMessage = "Removed download for \"${track.title}\"")
+            }
+            return
+        }
+        if (s.isOffline) {
+            _state.update { it.copy(statusMessage = "Disable Offline Mode to download") }
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            _state.update { it.copy(statusMessage = "Downloading \"${track.title}\"...") }
+            val raw = MystifyNative.downloadTrack(trackUri)
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            if (obj != null && obj.optBoolean("ok", false)) {
+                val bytes = obj.optLong("bytes", 0L)
+                val mb = bytes / (1024f * 1024f)
+                refreshPinnedBytes()
+                _state.update { curr ->
+                    val existing = curr.tracks[trackUri] ?: return@update curr
+                    curr.copy(
+                        tracks = curr.tracks + (trackUri to existing.copy(downloaded = true, sizeMb = mb)),
+                        statusMessage = "Downloaded \"${existing.title}\" (${"%.1f".format(mb)} MB)"
+                    )
+                }
+            } else {
+                val err = obj?.optString("error").orEmpty().ifBlank { "Download failed" }
+                _state.update { it.copy(statusMessage = err) }
+            }
+        }
+    }
+
+    fun toggleCollectionDownload(collectionUri: String) {
+        val s = _state.value
+        val collection = s.collections.find { it.uri == collectionUri } ?: return
+        val tracks = s.tracksFor(collection)
+        val currentlyAllDone = tracks.isNotEmpty() && tracks.all { it.downloaded || it.isLocal }
+
+        if (currentlyAllDone) {
+            cancelActiveDownload()
+            scope.launch(Dispatchers.IO) {
+                tracks.forEach { if (!it.isLocal) MystifyNative.removeTrackDownload(it.uri) }
+                refreshPinnedBytes()
+            }
+            _state.update { curr ->
+                val updatedTracks = curr.tracks.toMutableMap()
+                tracks.forEach { if (!it.isLocal) updatedTracks[it.uri] = it.copy(downloaded = false, sizeMb = 0f) }
+                curr.copy(
+                    tracks = updatedTracks,
+                    collections = curr.collections.map {
+                        if (it.uri == collectionUri) it.copy(downloadEnabled = false, knownDownloadedCount = 0) else it
+                    },
+                    statusMessage = "Removed offline downloads for \"${collection.title}\""
+                )
+            }
+            return
+        }
+
+        if (s.isOffline) {
+            _state.update { it.copy(statusMessage = "Cannot download while offline") }
+            return
+        }
+
+        startRealCollectionDownload(collection)
+    }
+
+    private fun startRealCollectionDownload(collection: PlaylistCollection) {
+        downloadJob?.cancel()
+        downloadJob = scope.launch(Dispatchers.IO) {
+            // Ensure we have the track list first
+            if (collection.trackUris.isEmpty()) {
+                val rawCol = MystifyNative.loadCollection(collection.uri)
+                applyCollectionJson(collection.uri, rawCol)
+            }
+            val latestCol = _state.value.collections.find { it.uri == collection.uri } ?: return@launch
+            val tracks = _state.value.tracksFor(latestCol)
+            val missing = tracks.filter { !it.downloaded && !it.isLocal }
+            if (missing.isEmpty()) {
+                saveOfflineSnapshot(latestCol, tracks)
+                _state.update { it.copy(statusMessage = "\"${latestCol.title}\" is already downloaded") }
+                return@launch
+            }
+
+            var done = tracks.size - missing.size
+            var failed = 0
+            val total = tracks.size
+            val limitBytes = _state.value.downloadConfig.storageLimitMb.toLong() * 1024L * 1024L
+
+            _state.update {
+                it.copy(
+                    activeDownload = DownloadTask(
+                        collectionUri = latestCol.uri,
+                        collectionTitle = latestCol.title,
+                        done = done,
+                        total = total,
+                        currentTrackTitle = missing.first().title
+                    )
+                )
+            }
+
+            for (track in missing) {
+                if (!isActive || _state.value.isOffline) break
+                if (limitBytes > 0L && MystifyNative.pinnedSizeBytes() >= limitBytes) {
+                    _state.update {
+                        it.copy(
+                            activeDownload = null,
+                            statusMessage = "Storage limit reached (${_state.value.downloadConfig.storageLimitMb / 1024} GB)"
+                        )
+                    }
+                    return@launch
+                }
+                _state.update { curr ->
+                    curr.copy(
+                        activeDownload = curr.activeDownload?.copy(
+                            done = done,
+                            total = total,
+                            currentTrackTitle = track.title
+                        )
+                    )
+                }
+                val raw = MystifyNative.downloadTrack(track.uri)
+                val obj = runCatching { JSONObject(raw) }.getOrNull()
+                if (obj != null && obj.optBoolean("ok", false)) {
+                    val mb = obj.optLong("bytes", 0L) / (1024f * 1024f)
+                    done += 1
+                    _state.update { curr ->
+                        val existing = curr.tracks[track.uri] ?: track
+                        curr.copy(
+                            tracks = curr.tracks + (track.uri to existing.copy(downloaded = true, sizeMb = mb)),
+                            collections = curr.collections.map {
+                                if (it.uri == latestCol.uri) it.copy(knownDownloadedCount = done, knownTotalCount = total) else it
+                            },
+                            activeDownload = curr.activeDownload?.copy(done = done)
+                        )
+                    }
+                } else {
+                    failed += 1
+                }
+            }
+
+            val finalTracks = _state.value.tracksFor(latestCol)
+            saveOfflineSnapshot(latestCol, finalTracks)
+            refreshPinnedBytes()
+            _state.update {
+                it.copy(
+                    activeDownload = null,
+                    statusMessage = if (failed == 0) {
+                        "Downloaded \"${latestCol.title}\" ($done/$total songs)"
+                    } else {
+                        "Downloaded $done/$total songs ($failed failed)"
+                    }
+                )
+            }
+        }
+    }
+
+    private fun saveOfflineSnapshot(collection: PlaylistCollection, tracks: List<Track>) {
+        runCatching {
+            val rawTracks = JSONArray()
+            tracks.forEach { t -> t.rawJson?.let { rawTracks.put(JSONObject(it)) } }
+            val plJson = JSONObject()
+                .put("uri", MystifyNative.canonicalUri(collection.uri))
+                .put("title", collection.title)
+                .put("description", collection.subtitle)
+                .put("owner", collection.owner)
+                .put("owner_id", "")
+                .put("tracks", rawTracks)
+                .put("uids", JSONArray())
+                .put("total_tracks", tracks.size)
+                .put("total_ms", tracks.sumOf { it.durationMs })
+                .put("followers", 0)
+            MystifyNative.saveOfflinePlaylist(plJson.toString())
+        }
+    }
+
+    fun cancelActiveDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        _state.update { it.copy(activeDownload = null) }
+    }
+
+    fun clearAllDownloads() {
+        cancelActiveDownload()
+        scope.launch(Dispatchers.IO) {
+            MystifyNative.removeAllPins()
+            refreshPinnedBytes()
+        }
+        _state.update { curr ->
+            val updatedTracks = curr.tracks.mapValues { (_, t) ->
+                if (t.isLocal) t else t.copy(downloaded = false, sizeMb = 0f)
+            }
+            curr.copy(
+                tracks = updatedTracks,
+                collections = curr.collections.map { it.copy(downloadEnabled = false, knownDownloadedCount = 0) },
+                pinnedStorageBytes = 0L,
+                statusMessage = "Cleared all offline downloads"
+            )
+        }
+    }
+
+    fun updateDownloadConfig(transform: (DownloadConfig) -> DownloadConfig) {
+        _state.update { curr ->
+            val nextConfig = transform(curr.downloadConfig)
+            val msg = when {
+                nextConfig.forceOfflineMode && !curr.downloadConfig.forceOfflineMode ->
+                    "Offline Mode enabled — non-downloaded tracks are grayed out"
+                !nextConfig.forceOfflineMode && curr.downloadConfig.forceOfflineMode ->
+                    "Back online — full streaming enabled"
+                else -> curr.statusMessage
+            }
+            curr.copy(downloadConfig = nextConfig, statusMessage = msg)
+        }
+        saveConfig(_state.value.downloadConfig)
+        MystifyNative.setAudioQuality(_state.value.downloadConfig.quality.ordinal)
+    }
+
+    fun setAccentPreset(preset: AccentPreset) {
+        _state.update { it.copy(accentPreset = preset) }
+    }
+
+    fun setLibraryFilter(filter: LibraryFilter) {
+        _state.update { it.copy(libraryFilter = filter) }
+    }
+
+    fun setLibrarySort(sort: LibrarySort) {
+        _state.update { it.copy(librarySort = sort) }
+    }
+
+    fun toggleLibraryGridView() {
+        _state.update { it.copy(libraryGridView = !it.libraryGridView) }
+    }
+
+    fun clearStatusMessage() {
+        _state.update { it.copy(statusMessage = null) }
+    }
+
+    // -----------------------------------------------------------------------
+    // Persistence helpers (all JSON I/O kept off Main thread)
+    // -----------------------------------------------------------------------
+
+    private fun saveLastPlayback() {
+        val s = _state.value
+        val cur = s.player.currentTrackUri?.let { s.tracks[it] } ?: return
+        val label = s.player.contextLabel
+        val pos = s.player.positionMs
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val obj = JSONObject()
+                    .put("uri", cur.uri)
+                    .put("title", cur.title)
+                    .put("artist_names", cur.artistNames)
+                    .put("album_name", cur.albumName)
+                    .put("duration_ms", cur.durationMs)
+                    .put("art_url", cur.artUrl ?: "")
+                    .put("color", cur.artColorStart)
+                    .put("downloaded", cur.downloaded)
+                    .put("liked", cur.liked)
+                    .put("context_label", label)
+                    .put("position_ms", pos)
+                    .put("raw_json", cur.rawJson ?: "")
+                lastPlaybackFile.writeText(obj.toString())
+            }
+        }
+    }
+
+    private fun loadLastPlayback(): Triple<Track, String, Long>? {
+        return runCatching {
+            if (!lastPlaybackFile.exists()) return null
+            val o = JSONObject(lastPlaybackFile.readText())
+            val uri = o.optString("uri").ifBlank { return null }
+            val track = Track(
+                uri = uri,
+                title = o.optString("title"),
+                artistNames = o.optString("artist_names"),
+                albumName = o.optString("album_name"),
+                durationMs = o.optLong("duration_ms", 180_000L),
+                artColorStart = o.optLong("color", 0xFF455A64L),
+                artColorEnd = 0xFF181818L,
+                artUrl = o.optString("art_url").takeIf { it.isNotBlank() },
+                downloaded = o.optBoolean("downloaded", false) || MystifyNative.isTrackPinned(uri),
+                liked = o.optBoolean("liked", false),
+                rawJson = o.optString("raw_json").takeIf { it.isNotBlank() }
+            )
+            Triple(track, o.optString("context_label", "Liked Songs"), o.optLong("position_ms", 0L))
+        }.getOrNull()
+    }
+
+    private fun recordPlay(title: String, artist: String) {
+        if (title.isBlank()) return
+        totalPlays += 1
+        totalMinutes += 3
+        playCounts[title] = (playCounts[title] ?: 0) + 1
+        if (artist.isNotBlank()) artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+        val snap = buildStatsSnapshot()
+        _state.update { it.copy(stats = snap) }
+        saveStats()
+    }
+
+    private fun buildStatsSnapshot(): ListeningStats = ListeningStats(
+        totalPlays = totalPlays,
+        totalMinutes = totalMinutes,
+        topTracks = playCounts.entries.sortedByDescending { it.value }.take(6).map { it.key to it.value },
+        topArtists = artistCounts.entries.sortedByDescending { it.value }.take(6).map { it.key to it.value }
+    )
+
+    private fun saveStats() {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val obj = JSONObject()
+                    .put("total_plays", totalPlays)
+                    .put("total_minutes", totalMinutes)
+                    .put("tracks", JSONObject(playCounts as Map<*, *>))
+                    .put("artists", JSONObject(artistCounts as Map<*, *>))
+                statsFile.writeText(obj.toString())
+            }
+        }
+    }
+
+    private fun loadStats() {
+        runCatching {
+            if (!statsFile.exists()) return
+            val obj = JSONObject(statsFile.readText())
+            totalPlays = obj.optInt("total_plays", 0)
+            totalMinutes = obj.optInt("total_minutes", 0)
+            obj.optJSONObject("tracks")?.let { t ->
+                t.keys().forEach { k -> playCounts[k] = t.optInt(k, 0) }
+            }
+            obj.optJSONObject("artists")?.let { a ->
+                a.keys().forEach { k -> artistCounts[k] = a.optInt(k, 0) }
+            }
+        }
+    }
+
+    private fun saveEq(eq: EqConfig) {
+        runCatching {
+            val arr = JSONArray()
+            eq.gains.forEach { arr.put(it.toDouble()) }
+            val obj = JSONObject()
+                .put("enabled", eq.enabled)
+                .put("preset", eq.preset)
+                .put("gains", arr)
+            eqFile.writeText(obj.toString())
+        }
+    }
+
+    private fun loadEq(): EqConfig {
+        return runCatching {
+            if (!eqFile.exists()) return EqConfig()
+            val obj = JSONObject(eqFile.readText())
+            val arr = obj.optJSONArray("gains")
+            val gains = if (arr != null && arr.length() == 6) {
+                List(6) { arr.optDouble(it, 0.0).toFloat() }
+            } else listOf(0f, 0f, 0f, 0f, 0f, 0f)
+            EqConfig(
+                enabled = obj.optBoolean("enabled", true),
+                preset = obj.optString("preset", "Balanced"),
+                gains = gains
+            )
+        }.getOrDefault(EqConfig())
+    }
+
+    private fun saveChats(list: List<ChatThread>) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = JSONArray()
+                list.forEach { th ->
+                    val msgs = JSONArray()
+                    th.messages.forEach { m ->
+                        msgs.put(JSONObject().put("text", m.text).put("from_me", m.fromMe).put("time", m.timeLabel))
+                    }
+                    arr.put(
+                        JSONObject()
+                            .put("id", th.id)
+                            .put("name", th.name)
+                            .put("avatar", th.avatarUrl ?: "")
+                            .put("last", th.lastMessage)
+                            .put("date", th.dateLabel)
+                            .put("msgs", msgs)
+                    )
+                }
+                chatsFile.writeText(arr.toString())
+            }
+        }
+    }
+
+    private fun loadChats(): List<ChatThread> {
+        return runCatching {
+            if (!chatsFile.exists()) return emptyList()
+            val arr = JSONArray(chatsFile.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val msgsArr = o.optJSONArray("msgs")
+                    val msgs = buildList {
+                        if (msgsArr != null) {
+                            for (j in 0 until msgsArr.length()) {
+                                val m = msgsArr.getJSONObject(j)
+                                add(ChatMessage(m.optString("text"), m.optBoolean("from_me", true), m.optString("time")))
+                            }
+                        }
+                    }
+                    add(
+                        ChatThread(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            avatarUrl = o.optString("avatar").takeIf { it.isNotBlank() },
+                            lastMessage = o.optString("last"),
+                            dateLabel = o.optString("date"),
+                            messages = msgs
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun loadRecents(): List<String> = runCatching {
+        if (!recentsFile.exists()) return emptyList()
+        val arr = JSONArray(recentsFile.readText())
+        buildList {
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveConfig(config: DownloadConfig) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val obj = JSONObject()
+                    .put("quality", config.quality.name)
+                    .put("wifi_only", config.wifiOnly)
+                    .put("auto_download_liked", config.autoDownloadLiked)
+                    .put("auto_sync_reconnect", config.autoSyncOnReconnect)
+                    .put("force_offline", config.forceOfflineMode)
+                    .put("storage_limit_mb", config.storageLimitMb)
+                configFile.writeText(obj.toString())
+            }
+        }
+    }
+
+    private fun loadConfig(): DownloadConfig = runCatching {
+        if (!configFile.exists()) return DownloadConfig()
+        val obj = JSONObject(configFile.readText())
+        val qName = obj.optString("quality", AudioQuality.VERY_HIGH.name)
+        DownloadConfig(
+            quality = runCatching { AudioQuality.valueOf(qName) }.getOrDefault(AudioQuality.VERY_HIGH),
+            wifiOnly = obj.optBoolean("wifi_only", true),
+            autoDownloadLiked = obj.optBoolean("auto_download_liked", false),
+            autoSyncOnReconnect = obj.optBoolean("auto_sync_reconnect", true),
+            forceOfflineMode = obj.optBoolean("force_offline", false),
+            storageLimitMb = obj.optInt("storage_limit_mb", 10240)
+        )
+    }.getOrDefault(DownloadConfig())
+
+    private fun loadUiStyle(): UiStyle = runCatching {
+        if (!uiPrefsFile.exists()) return UiStyle.SPOTIFY
+        val name = JSONObject(uiPrefsFile.readText()).optString("ui_style", UiStyle.SPOTIFY.name)
+        runCatching { UiStyle.valueOf(name) }.getOrDefault(UiStyle.SPOTIFY)
+    }.getOrDefault(UiStyle.SPOTIFY)
+
+    fun release() {
+        downloadJob?.cancel()
+        playbackJob?.cancel()
+        saveLastPlayback()
+        connectivityCallback?.let {
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                cm.unregisterNetworkCallback(it)
+            }
+        }
+    }
+}
