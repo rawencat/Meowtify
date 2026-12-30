@@ -802,23 +802,22 @@ impl Desk {
         }
     }
 
-    // Minimal flat top utility icons, aligned to main's 44px margin and clear of window controls
+    // Minimal flat top utility icons, placed below Windows title strip (y >= 40) so clicks are never eaten by HTCAPTION
     fn apple_floating_nav(&mut self, ctx: &mut Context, main: Rect, shown: f32) {
-        let nav_rect = rect(main.left() + 38., main.top() + 10., 64., 28.);
+        let nav_rect = rect(main.left() + 40., main.top() + 40., 64., 28.);
         let id_l = Id::new("apple-float-nav");
         let layer_l = ctx.layer(id_l, Order::Bar);
         let mut ui_l = Ui::new(ctx, layer_l, id_l, nav_rect);
         ui_l.opacity = shown;
         self.history_buttons(&mut ui_l, nav_rect);
 
-        // Sit left of the minimize/maximize/close strip (right - 112px) with crisp separation
-        let util_rect = rect(main.right() - 186., main.top() + 10., 68., 28.);
+        let util_rect = rect(main.right() - 114., main.top() + 40., 70., 28.);
         let id_r = Id::new("apple-float-util");
         let layer_r = ctx.layer(id_r, Order::Bar);
         let mut ui_r = Ui::new(ctx, layer_r, id_r, util_rect);
         ui_r.opacity = shown;
-        self.pitch_bar_button(&mut ui_r, sub(util_rect, 0., 0., 28., 28.));
-        if icon(&mut ui_r, "apple-devices", sub(util_rect, 38., 0., 28., 28.), Icon::Cast, tr("Devices"), self.v.pane == Pane::Connect) {
+        self.pitch_bar_button(&mut ui_r, sub(util_rect, 0., 0., 30., 28.));
+        if icon(&mut ui_r, "apple-devices", sub(util_rect, 40., 0., 30., 28.), Icon::Cast, tr("Devices"), self.v.pane == Pane::Connect) {
             self.flip(Pane::Connect);
         }
     }

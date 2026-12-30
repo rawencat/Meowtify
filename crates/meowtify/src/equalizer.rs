@@ -1205,7 +1205,7 @@ pub(crate) fn pitch_short_label(semitones: f32) -> String {
 }
 
 impl Desk {
-    /// Floating Speed, Presets, Multi-FX & Piano Key popup anchored above the playback bar.
+    /// Floating Speed, Presets, Multi-FX & Piano Key popup anchored to the active player bar.
     pub fn pitch_popup(&mut self, ctx: &mut Context) {
         let id = Self::pitch_popup_id();
         if !ctx.popup_open(id) {
@@ -1216,21 +1216,34 @@ impl Desk {
         } else {
             self.v.more
         };
-        let popup_anchor = anchor.translate(vec2(0., -10.));
-        rust_glass::widgets::popup::popup(ctx, id, popup_anchor, 356., |ui| {
+        let popup_anchor = if anchor.center().y < ctx.screen.center().y {
+            anchor.translate(vec2(0., 6.))
+        } else {
+            anchor.translate(vec2(0., -10.))
+        };
+        rust_glass::widgets::popup::popup(ctx, id, popup_anchor, 404., |ui| {
+            // Crisp dark backdrop so cover art behind the popup never muddies controls across themes.
+            let plate = ui.max_rect.expand2(vec2(12., 10.));
+            let plate_bg = if css::active_skin() == Skin::Glass {
+                Color::hex(0x16161c).fade(0.68)
+            } else {
+                Color::hex(0x16161a).fade(0.92)
+            };
+            ui.painter().fill(plate, 16., plate_bg);
+            ui.painter().stroke(plate, 16., 1., Color::white(0.10));
+
             let tab_id = Id::new("audio-fx-popup-tab");
             let mut tab = ui.ctx.try_get::<usize>(tab_id).unwrap_or(0);
-            let tab_row = row(ui, 30.);
+            let tab_row = row(ui, 32.);
             let labels = [tr("Speed & FX"), tr("Key / Piano")];
             if ui.in_rect("fx-pop-tabs", tab_row, |ui| {
                 ui.add(Segmented::new(&mut tab, &labels).width(tab_row.width()))
             }).changed() {
                 ui.ctx.set(tab_id, tab);
             }
-            ui.space(8.);
+            ui.space(10.);
 
             if tab == 0 {
-                // Default view: practical Speed, Vinyl Link, Presets & combinable FX
                 struct DspPreset {
                     name: &'static str,
                     speed: f32,
@@ -1247,17 +1260,17 @@ impl Desk {
                     DspPreset { name: "Sped Up", speed: 1.15, pitch: 0.0, link: true, mask: 0, reverb: 0.20, rot8d: 8.0 },
                     DspPreset { name: "Daycore", speed: 0.80, pitch: 0.0, link: true, mask: FX_REVERB | FX_BASS_BOOST, reverb: 0.45, rot8d: 8.0 },
                     DspPreset { name: "Vaporwave", speed: 0.78, pitch: 0.0, link: true, mask: FX_REVERB | FX_LOFI | FX_CHORUS, reverb: 0.42, rot8d: 8.0 },
-                    DspPreset { name: "8D Audio", speed: 1.00, pitch: 0.0, link: true, mask: FX_8D_AUDIO | FX_REVERB, reverb: 0.28, rot8d: 8.0 },
-                    DspPreset { name: "Water", speed: 1.00, pitch: 0.0, link: true, mask: FX_UNDERWATER | FX_REVERB, reverb: 0.40, rot8d: 8.0 },
+                    DspPreset { name: "8D Hall", speed: 1.00, pitch: 0.0, link: true, mask: FX_8D_AUDIO | FX_REVERB, reverb: 0.28, rot8d: 8.0 },
+                    DspPreset { name: "Lo-Fi Chill", speed: 0.94, pitch: 0.0, link: true, mask: FX_LOFI | FX_REVERB, reverb: 0.30, rot8d: 8.0 },
                 ];
                 const FX_ITEMS: [(&str, u32); 8] = [
                     ("Reverb", FX_REVERB),
                     ("8D", FX_8D_AUDIO),
-                    ("Bass", FX_BASS_BOOST),
+                    ("Bass+", FX_BASS_BOOST),
                     ("Lo-Fi", FX_LOFI),
                     ("Chorus", FX_CHORUS),
                     ("Echo", FX_ECHO),
-                    ("Water", FX_UNDERWATER),
+                    ("Underw.", FX_UNDERWATER),
                     ("Phone", FX_TELEPHONE),
                 ];
 
@@ -1271,12 +1284,14 @@ impl Desk {
                 let mut pitch = prev_pitch;
                 let mut held = false;
 
-                // Speed readout + Vinyl Link + Reset
-                let top = row(ui, 28.);
+                let is_modified = (speed - 1.0).abs() >= 0.01 || mask != 0 || pitch.abs() >= 0.05 || !link;
+
+                // Speed section card
+                let spd_top = row(ui, 28.);
                 let spd_lbl = format!("Speed: {speed:.2}x");
-                text(ui, sub(top, 2., 0., 112., 28.), &spd_lbl, 13.5, Weight::Bold, if (speed - 1.0).abs() >= 0.01 { accent_color() } else { WHITE });
-                let reset_w = 56.;
-                if pill(ui, "fxp-reset", sub(top, top.width() - reset_w, 0., reset_w, 26.), tr("Reset"), None, false) {
+                text(ui, sub(spd_top, 2., 0., 128., 28.), &spd_lbl, 14., Weight::Bold, if (speed - 1.0).abs() >= 0.01 { accent_color() } else { WHITE });
+                let reset_w = 60.;
+                if ui.add_enabled(is_modified, |ui| pill(ui, "fxp-reset", sub(spd_top, spd_top.width() - reset_w, 0., reset_w, 26.), tr("Reset"), None, false)) {
                     speed = 1.0;
                     pitch = 0.0;
                     link = true;
@@ -1285,9 +1300,10 @@ impl Desk {
                     rot8d = 8.0;
                 }
                 let link_w = 104.;
-                if pill(ui, "fxp-link", sub(top, top.width() - reset_w - link_w - 6., 0., link_w, 26.), if link { "Vinyl Link ON" } else { "Vinyl Link OFF" }, None, link) {
+                if pill(ui, "fxp-link", sub(spd_top, spd_top.width() - reset_w - link_w - 6., 0., link_w, 26.), if link { "Vinyl Link" } else { "Unlinked" }, None, link) {
                     link = !link;
                 }
+                ui.space(2.);
                 let sr_row = row(ui, 26.);
                 let sr = ui.in_rect("fxp-speed", sr_row, |ui| {
                     ui.add(
@@ -1296,24 +1312,28 @@ impl Desk {
                             .scale(0.62)
                             .step(0.01)
                             .tint(accent_color())
-                            .track_color(Color::white(0.18)),
+                            .track_color(Color::white(0.20)),
                     )
                 });
                 held |= sr.held;
+                ui.space(8.);
+                let sep1 = row(ui, 1.);
+                ui.painter().fill(sep1, 0., Color::white(0.08));
                 ui.space(6.);
 
-                // 2x4 presets
-                let pre_hdr = row(ui, 16.);
-                text(ui, pre_hdr, tr("Presets"), 11., Weight::Semibold, MUTED);
-                let gap = 5.;
+                // 2x4 presets (wide enough for full labels with zero "..." truncation)
+                let pre_hdr = row(ui, 18.);
+                text(ui, sub(pre_hdr, 2., 0., pre_hdr.width() - 4., 18.), tr("Presets"), 11.5, Weight::Semibold, Color::hex(0xa8a8b2));
+                ui.space(2.);
+                let gap = 6.;
                 for chunk in 0..2 {
-                    let pr = row(ui, 28.);
-                    let pw = ((pr.width() - gap * 3.) / 4.).max(52.);
+                    let pr = row(ui, 30.);
+                    let pw = ((pr.width() - gap * 3.) / 4.).max(64.);
                     for c in 0..4 {
                         let i = chunk * 4 + c;
                         let p = &PRESETS[i];
                         let active = (speed - p.speed).abs() < 0.015 && mask == p.mask && link == p.link;
-                        if pill(ui, &format!("fxp-pre-{i}"), sub(pr, c as f32 * (pw + gap), 0., pw, 26.), p.name, None, active) {
+                        if pill(ui, &format!("fxp-pre-{i}"), sub(pr, c as f32 * (pw + gap), 0., pw, 28.), p.name, None, active) {
                             speed = p.speed;
                             pitch = p.pitch;
                             link = p.link;
@@ -1323,57 +1343,62 @@ impl Desk {
                         }
                     }
                 }
-                ui.space(6.);
+                ui.space(8.);
 
                 // 2x4 combinable FX toggles
-                let fx_hdr = row(ui, 16.);
-                text(ui, fx_hdr, tr("Combine Effects"), 11., Weight::Semibold, MUTED);
+                let fx_hdr = row(ui, 18.);
+                text(ui, sub(fx_hdr, 2., 0., fx_hdr.width() - 4., 18.), tr("Combine Effects"), 11.5, Weight::Semibold, Color::hex(0xa8a8b2));
+                ui.space(2.);
                 for chunk in 0..2 {
-                    let fr = row(ui, 28.);
-                    let fw = ((fr.width() - gap * 3.) / 4.).max(52.);
+                    let fr = row(ui, 30.);
+                    let fw = ((fr.width() - gap * 3.) / 4.).max(64.);
                     for c in 0..4 {
                         let i = chunk * 4 + c;
                         let (lbl, flag) = FX_ITEMS[i];
                         let on = (mask & flag) != 0;
-                        if pill(ui, &format!("fxp-fx-{i}"), sub(fr, c as f32 * (fw + gap), 0., fw, 26.), lbl, None, on) {
+                        if pill(ui, &format!("fxp-fx-{i}"), sub(fr, c as f32 * (fw + gap), 0., fw, 28.), lbl, None, on) {
                             mask ^= flag;
                         }
                     }
                 }
 
                 if (mask & FX_REVERB) != 0 {
-                    ui.space(4.);
+                    ui.space(6.);
                     let rr = row(ui, 24.);
                     let rev_txt = format!("Reverb {:.0}%", reverb * 100.);
-                    text(ui, sub(rr, 2., 0., 84., 24.), &rev_txt, 11.5, Weight::Medium, MUTED);
-                    let rt = sub(rr, 88., 0., (rr.width() - 88.).max(60.), 24.);
+                    text(ui, sub(rr, 2., 0., 88., 24.), &rev_txt, 11.5, Weight::Medium, Color::hex(0xc4c4ce));
+                    let rt = sub(rr, 92., 0., (rr.width() - 92.).max(60.), 24.);
                     let rs = ui.in_rect("fxp-reverb", rt, |ui| {
-                        ui.add(Slider::new(&mut reverb, 0.0..=0.75).width(rt.width()).scale(0.56).step(0.01).tint(accent_color()).track_color(Color::white(0.18)))
+                        ui.add(Slider::new(&mut reverb, 0.0..=0.75).width(rt.width()).scale(0.56).step(0.01).tint(accent_color()).track_color(Color::white(0.20)))
                     });
                     held |= rs.held;
                 }
                 if (mask & FX_8D_AUDIO) != 0 {
-                    ui.space(2.);
+                    ui.space(4.);
                     let r8 = row(ui, 24.);
-                    let rot_txt = format!("8D {rot8d:.1}s");
-                    text(ui, sub(r8, 2., 0., 84., 24.), &rot_txt, 11.5, Weight::Medium, MUTED);
-                    let rt = sub(r8, 88., 0., (r8.width() - 88.).max(60.), 24.);
+                    let rot_txt = format!("8D Spin {rot8d:.1}s");
+                    text(ui, sub(r8, 2., 0., 88., 24.), &rot_txt, 11.5, Weight::Medium, Color::hex(0xc4c4ce));
+                    let rt = sub(r8, 92., 0., (r8.width() - 92.).max(60.), 24.);
                     let rs = ui.in_rect("fxp-8d", rt, |ui| {
-                        ui.add(Slider::new(&mut rot8d, 4.0..=16.0).width(rt.width()).scale(0.56).step(0.2).tint(accent_color()).track_color(Color::white(0.18)))
+                        ui.add(Slider::new(&mut rot8d, 4.0..=16.0).width(rt.width()).scale(0.56).step(0.2).tint(accent_color()).track_color(Color::white(0.20)))
                     });
                     held |= rs.held;
                 }
+                ui.space(8.);
+                let sep2 = row(ui, 1.);
+                ui.painter().fill(sep2, 0., Color::white(0.08));
                 ui.space(6.);
 
-                // Quick pitch stepper
-                let prow = row(ui, 28.);
-                text(ui, sub(prow, 2., 0., 120., 28.), tr("Pitch shift"), 12.5, Weight::Medium, WHITE);
-                let rx = prow.width() - 104.;
-                if icon(ui, "fxp-pminus", sub(prow, rx, 0., 28., 28.), Icon::Minus, tr("Pitch down"), false) {
+                // Quick pitch stepper inside crisp pill footer
+                let prow = row(ui, 32.);
+                ui.painter().fill(prow, 10., Color::white(0.05));
+                text(ui, sub(prow, 10., 0., 130., 32.), tr("Pitch shift"), 12.5, Weight::Semibold, WHITE);
+                let rx = prow.width() - 110.;
+                if icon(ui, "fxp-pminus", sub(prow, rx, 2., 28., 28.), Icon::Minus, tr("Pitch down"), false) {
                     pitch = (pitch.round() - 1.).clamp(-12., 12.);
                 }
-                center(ui, sub(prow, rx + 28., 0., 48., 28.), &pitch_short_label(pitch), 12.5, Weight::Bold, if pitch.abs() >= 0.05 { accent_color() } else { WHITE });
-                if icon(ui, "fxp-pplus", sub(prow, rx + 76., 0., 28., 28.), Icon::Plus, tr("Pitch up"), false) {
+                center(ui, sub(prow, rx + 28., 0., 50., 32.), &pitch_short_label(pitch), 12.5, Weight::Bold, if pitch.abs() >= 0.05 { accent_color() } else { WHITE });
+                if icon(ui, "fxp-pplus", sub(prow, rx + 78., 2., 28., 28.), Icon::Plus, tr("Pitch up"), false) {
                     pitch = (pitch.round() + 1.).clamp(-12., 12.);
                 }
 
