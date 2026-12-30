@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Settings
@@ -77,7 +78,8 @@ fun LibraryScreen(
     onToggleGridView: () -> Unit,
     onGoToDownloads: () -> Unit,
     onOpenSettings: () -> Unit = {},
-    onOpenProfileDrawer: () -> Unit = {}
+    onOpenProfileDrawer: () -> Unit = {},
+    onOpenGeminiDj: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
 
@@ -237,6 +239,50 @@ fun LibraryScreen(
                     color = MystifyColors.TextSecondary,
                     fontSize = 12.sp
                 )
+            }
+        }
+
+        // Pinned AI DJ • Gemini playlist card
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenGeminiDj() }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(Color(0xFF2E7DF6), Color(0xFF8B5CF6))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "AI DJ • Gemini",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Playlist • Free Gemini Web + Edge-TTS voice",
+                        color = MystifyColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
 

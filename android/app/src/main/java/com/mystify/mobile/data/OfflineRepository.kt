@@ -1196,6 +1196,49 @@ class OfflineRepository(private val context: Context) {
         _state.update { it.copy(accentPreset = preset) }
     }
 
+    fun createSpotifyPlaylist(name: String, trackUris: List<String>) {
+        if (!_state.value.auth.loggedIn || _state.value.isOffline) return
+        scope.launch(Dispatchers.IO) {
+            val arr = JSONArray()
+            trackUris.forEach { arr.put(it) }
+            val raw = MystifyNative.createPlaylist(name, arr.toString())
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            if (obj?.optBoolean("ok", false) == true) {
+                _state.update { it.copy(statusMessage = "Created playlist \"$name\"") }
+                refreshRealLibrary()
+            } else {
+                _state.update { it.copy(statusMessage = obj?.optString("error") ?: "Could not create playlist") }
+            }
+        }
+    }
+
+    fun playFirstSearchMatch(query: String) {
+        if (!_state.value.auth.loggedIn || _state.value.isOffline) return
+        scope.launch(Dispatchers.IO) {
+            val raw = MystifyNative.search(query)
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
+            val tracks = obj.optJSONArray("tracks") ?: return@launch
+            if (tracks.length() == 0) return@launch
+            val t = tracks.getJSONObject(0)
+            val uri = t.optString("uri").ifBlank { return@launch }
+            val track = Track(
+                uri = uri,
+                title = t.optString("title"),
+                artistNames = t.optString("artist_names"),
+                albumName = t.optString("album_name"),
+                durationMs = t.optLong("duration_ms", 180_000L),
+                artColorStart = t.optLong("color", 0xFF1DB954L) or 0xFF000000L,
+                artColorEnd = 0xFF181818L,
+                artUrl = t.optString("art_url").takeIf { it.isNotBlank() },
+                rawJson = t.optJSONObject("raw")?.toString()
+            )
+            _state.update { s -> s.copy(tracks = s.tracks + (uri to track)) }
+            withContext(Dispatchers.Main) {
+                playTrack(uri, contextLabel = "AI DJ • Gemini")
+            }
+        }
+    }
+
     fun setLibraryFilter(filter: LibraryFilter) {
         _state.update { it.copy(libraryFilter = filter) }
     }

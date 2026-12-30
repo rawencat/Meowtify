@@ -40,6 +40,7 @@ import com.mystify.mobile.ui.components.BottomNavBar
 import com.mystify.mobile.ui.components.MiniPlayerBar
 import com.mystify.mobile.ui.screens.DownloadsScreen
 import com.mystify.mobile.ui.screens.FirstSetupLoginModal
+import com.mystify.mobile.ui.screens.GeminiDjScreen
 import com.mystify.mobile.ui.screens.HomeScreen
 import com.mystify.mobile.ui.screens.LibraryScreen
 import com.mystify.mobile.ui.screens.ListeningStatsScreen
@@ -87,6 +88,7 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
     var showSettings by remember { mutableStateOf(false) }
     var showProfileDrawer by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
+    var showGeminiDj by remember { mutableStateOf(false) }
     var loginModalDismissed by remember { mutableStateOf(false) }
     var forceShowLoginModal by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -97,13 +99,14 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
         repository.clearStatusMessage()
     }
 
-    // Back navigation stack: NowPlaying -> Drawer -> Stats -> Settings -> Playlist -> Home -> Exit
+    // Back navigation stack: NowPlaying -> Drawer -> Gemini DJ -> Stats -> Settings -> Playlist -> Home -> Exit
     BackHandler(
-        enabled = showNowPlaying || showProfileDrawer || showStats || showSettings || openCollectionUri != null || selectedTab != AppTab.HOME
+        enabled = showNowPlaying || showProfileDrawer || showGeminiDj || showStats || showSettings || openCollectionUri != null || selectedTab != AppTab.HOME
     ) {
         when {
             showNowPlaying -> showNowPlaying = false
             showProfileDrawer -> showProfileDrawer = false
+            showGeminiDj -> showGeminiDj = false
             showStats -> showStats = false
             showSettings -> showSettings = false
             openCollectionUri != null -> openCollectionUri = null
@@ -131,6 +134,21 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
     ) {
         // Main content area
         when {
+            showGeminiDj -> GeminiDjScreen(
+                state = state,
+                onBack = { showGeminiDj = false },
+                onPlayCollectionByTitle = { title ->
+                    val col = state.collections.find { it.title.equals(title, ignoreCase = true) }
+                        ?: state.collections.firstOrNull()
+                    if (col != null) {
+                        showGeminiDj = false
+                        openPlaylist(col.uri)
+                    }
+                },
+                onCreateSpotifyPlaylist = { name, uris -> repository.createSpotifyPlaylist(name, uris) },
+                onPlaySearchQuery = { q -> repository.playFirstSearchMatch(q) }
+            )
+
             showStats -> ListeningStatsScreen(
                 stats = state.stats,
                 onBack = { showStats = false }
@@ -227,7 +245,8 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                     onToggleGridView = { repository.toggleLibraryGridView() },
                     onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
                     onOpenSettings = { showSettings = true },
-                    onOpenProfileDrawer = { showProfileDrawer = true }
+                    onOpenProfileDrawer = { showProfileDrawer = true },
+                    onOpenGeminiDj = { showGeminiDj = true }
                 )
 
                 AppTab.DOWNLOADS -> DownloadsScreen(
