@@ -438,10 +438,54 @@ pub unsafe extern "C" fn Java_com_meowtify_mobile_data_MeowtifyNative_nativePoll
                 json!({ "status": "approved", "username": uname }).to_string()
             }
             Err(e) if login::poll_retryable(&e) => {
+                log_android(5, &format!("pollDeviceLogin transient error: {e} ({e:?})"));
                 json!({ "status": "pending", "retrying": true, "detail": e.to_string() }).to_string()
             }
-            Err(e) => json!({ "status": "error", "error": e.to_string() }).to_string(),
+            Err(e) => {
+                log_android(6, &format!("pollDeviceLogin fatal error: {e} ({e:?})"));
+                json!({ "status": "error", "error": e.to_string() }).to_string()
+            }
         }
+    });
+    string_to_jstring(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_meowtify_mobile_data_MeowtifyNative_nativeAttachDeviceSession(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    access_token: *mut c_void,
+    refresh_token: *mut c_void,
+    expires_in_secs: c_longlong,
+    scope_str: *mut c_void,
+) -> *mut c_void {
+    let access = jstring_to_string(env, access_token);
+    let refresh = jstring_to_string(env, refresh_token);
+    let scope_val = jstring_to_string(env, scope_str);
+    let expires_in = (expires_in_secs.max(60)) as u64;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let out = rt().block_on(async {
+        let uname = login::fetch_current_username(&access)
+            .await
+            .unwrap_or_else(|| "Spotify User".to_string());
+        let stored = login::StoredSession {
+            access_token: access,
+            refresh_token: refresh,
+            expires_at_ms: now_ms.saturating_add(expires_in.saturating_mul(1000)),
+            scope: if scope_val.is_empty() { None } else { Some(scope_val) },
+            username: Some(uname.clone()),
+        };
+        if let Err(e) = login::save_stored_session(&stored) {
+            return json!({ "status": "error", "error": e.to_string() }).to_string();
+        }
+        if let Some(session) = AuthSession::saved() {
+            attach_session(session);
+        }
+        log_android(4, &format!("nativeAttachDeviceSession OK for user={uname}"));
+        json!({ "status": "approved", "username": uname }).to_string()
     });
     string_to_jstring(env, &out)
 }

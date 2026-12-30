@@ -120,6 +120,7 @@ class OfflineRepository(private val context: Context) {
 
     private var downloadJob: Job? = null
     private var playbackJob: Job? = null
+    private var loginJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     private val playCounts = mutableMapOf<String, Int>()
     private val artistCounts = mutableMapOf<String, Int>()
@@ -296,20 +297,57 @@ class OfflineRepository(private val context: Context) {
     }
 
     fun startSpotifyDeviceLogin() {
+        loginJob?.cancel()
         _state.update {
             it.copy(auth = it.auth.copy(deviceAuth = DeviceAuthState(isLoading = true)))
         }
-        scope.launch(Dispatchers.IO) {
-            val raw = MeowtifyNative.startDeviceLogin()
-            val obj = runCatching { JSONObject(raw) }.getOrNull()
+        loginJob = scope.launch(Dispatchers.IO) {
+            val clientId = "65b708073fc0480ea92a077233ca87bd"
+            val scopes = "streaming playlist-read-private playlist-modify-private playlist-modify-public ugc-image-upload user-read-private user-read-email user-library-read user-follow-read user-follow-modify user-read-playback-state user-modify-playback-state app-remote-control"
+            val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+            fun postForm(urlStr: String, formBody: String): Pair<Int, String> {
+                val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    setRequestProperty("User-Agent", ua)
+                    setRequestProperty("Connection", "close")
+                }
+                return try {
+                    conn.outputStream.use { it.write(formBody.toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    code to body
+                } finally {
+                    conn.disconnect()
+                }
+            }
+
+            // Use Android's native HttpURLConnection (OS DNS, TLS, IPv4/IPv6 & Wi-Fi/cellular handoff)
+            val authResp = runCatching {
+                val form = "client_id=$clientId&scope=${java.net.URLEncoder.encode(scopes, "UTF-8")}"
+                postForm("https://accounts.spotify.com/oauth2/device/authorize", form)
+            }.getOrNull()
+
+            val obj = if (authResp != null && authResp.first == 200) {
+                runCatching { JSONObject(authResp.second) }.getOrNull()
+            } else {
+                // Fallback to Rust bridge if needed
+                runCatching { JSONObject(MeowtifyNative.startDeviceLogin()) }.getOrNull()
+            }
             val err = obj?.optString("error").orEmpty()
-            if (obj == null || err.isNotBlank()) {
+            if (obj == null || err.isNotBlank() || obj.optString("device_code").isBlank()) {
+                val detail = when {
+                    err.isNotBlank() -> err
+                    authResp != null && authResp.first != 200 -> "Spotify returned HTTP ${authResp.first}"
+                    else -> "Could not reach Spotify login. Check your connection."
+                }
                 _state.update {
-                    it.copy(
-                        auth = it.auth.copy(
-                            deviceAuth = DeviceAuthState(error = err.ifBlank { "Could not start Spotify login" })
-                        )
-                    )
+                    it.copy(auth = it.auth.copy(deviceAuth = DeviceAuthState(error = detail)))
                 }
                 return@launch
             }
@@ -332,8 +370,10 @@ class OfflineRepository(private val context: Context) {
             }
 
             var pollIntervalMs = intervalMs
-            var consecutiveErrors = 0
             val expiresAtMs = System.currentTimeMillis() + (obj.optLong("expires_in", 300L) * 1000L)
+            val pollForm = "grant_type=${java.net.URLEncoder.encode("urn:ietf:params:oauth:grant-type:device_code", "UTF-8")}" +
+                "&device_code=${java.net.URLEncoder.encode(deviceCode, "UTF-8")}" +
+                "&client_id=$clientId"
 
             while (isActive) {
                 if (System.currentTimeMillis() >= expiresAtMs) {
@@ -347,36 +387,26 @@ class OfflineRepository(private val context: Context) {
                     return@launch
                 }
                 delay(pollIntervalMs)
-                val pollRaw = MeowtifyNative.pollDeviceLogin(deviceCode)
-                val poll = runCatching { JSONObject(pollRaw) }.getOrNull()
-                if (poll == null) {
-                    consecutiveErrors++
+                val tokenResp = runCatching {
+                    postForm("https://accounts.spotify.com/api/token", pollForm)
+                }.getOrNull()
+
+                if (tokenResp == null) {
+                    // Network switched while app was in Spotify; retry quietly until deadline
                     continue
                 }
-                when (poll.optString("status")) {
-                    "slow_down" -> {
-                        consecutiveErrors = 0
-                        pollIntervalMs = (pollIntervalMs + 5000L).coerceAtMost(30000L)
-                    }
-                    "pending" -> {
-                        if (poll.optBoolean("retrying", false)) {
-                            consecutiveErrors++
-                            if (consecutiveErrors >= 25) {
-                                _state.update {
-                                    it.copy(
-                                        auth = it.auth.copy(
-                                            deviceAuth = DeviceAuthState(error = "Connection lost while verifying Spotify login. Check your internet and try again.")
-                                        )
-                                    )
-                                }
-                                return@launch
-                            }
-                        } else {
-                            consecutiveErrors = 0
-                        }
-                    }
-                    "approved" -> {
-                        val user = poll.optString("username").ifBlank { "Spotify User" }
+                val (statusCode, rawBody) = tokenResp
+                val bodyJson = runCatching { JSONObject(rawBody) }.getOrNull()
+                if (statusCode == 200 && bodyJson != null && bodyJson.optString("access_token").isNotBlank()) {
+                    val access = bodyJson.optString("access_token")
+                    val refresh = bodyJson.optString("refresh_token")
+                    val expiresIn = bodyJson.optLong("expires_in", 3600L)
+                    val grantedScope = bodyJson.optString("scope", "")
+
+                    val attachRaw = MeowtifyNative.attachDeviceSession(access, refresh, expiresIn, grantedScope)
+                    val attach = runCatching { JSONObject(attachRaw) }.getOrNull()
+                    if (attach?.optString("status") == "approved") {
+                        val user = attach.optString("username").ifBlank { "Spotify User" }
                         _state.update {
                             it.copy(
                                 auth = AuthInfo(
@@ -392,25 +422,42 @@ class OfflineRepository(private val context: Context) {
                         loadProfile()
                         refreshRealLibrary()
                         loadFriends()
-                        return@launch
-                    }
-                    "expired", "denied" -> {
+                    } else {
                         _state.update {
                             it.copy(
                                 auth = it.auth.copy(
-                                    deviceAuth = DeviceAuthState(error = "Login ${poll.optString("status")}")
+                                    deviceAuth = DeviceAuthState(
+                                        error = attach?.optString("error").orEmpty().ifBlank { "Failed to save Spotify session" }
+                                    )
+                                )
+                            )
+                        }
+                    }
+                    return@launch
+                }
+
+                when (bodyJson?.optString("error")) {
+                    "authorization_pending", "" -> continue
+                    "slow_down" -> {
+                        pollIntervalMs = (pollIntervalMs + 5000L).coerceAtMost(30000L)
+                    }
+                    "expired_token", "access_denied" -> {
+                        _state.update {
+                            it.copy(
+                                auth = it.auth.copy(
+                                    deviceAuth = DeviceAuthState(error = "Login ${bodyJson.optString("error").replace('_', ' ')}")
                                 )
                             )
                         }
                         return@launch
                     }
-                    "error" -> {
+                    else -> {
+                        if (statusCode == 408 || statusCode == 429 || statusCode >= 500) continue
+                        val desc = bodyJson?.optString("error_description").orEmpty()
+                            .ifBlank { bodyJson?.optString("error").orEmpty() }
+                            .ifBlank { "Spotify login failed (HTTP $statusCode)" }
                         _state.update {
-                            it.copy(
-                                auth = it.auth.copy(
-                                    deviceAuth = DeviceAuthState(error = poll.optString("error").ifBlank { "Login error" })
-                                )
-                            )
+                            it.copy(auth = it.auth.copy(deviceAuth = DeviceAuthState(error = desc)))
                         }
                         return@launch
                     }

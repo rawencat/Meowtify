@@ -29,6 +29,12 @@ object MeowtifyNative {
     private external fun nativeRestoreSession(): String
     private external fun nativeStartDeviceLogin(): String
     private external fun nativePollDeviceLogin(deviceCode: String): String
+    private external fun nativeAttachDeviceSession(
+        accessToken: String,
+        refreshToken: String,
+        expiresInSecs: Long,
+        scope: String
+    ): String
     private external fun nativeLogout(): String
 
     // Profile, Friends, Canvas, Actions
@@ -130,6 +136,17 @@ object MeowtifyNative {
     fun pollDeviceLogin(deviceCode: String): String =
         if (isLoaded) runCatching { nativePollDeviceLogin(deviceCode) }.getOrDefault("{\"status\":\"error\"}")
         else "{\"status\":\"error\"}"
+
+    fun attachDeviceSession(
+        accessToken: String,
+        refreshToken: String,
+        expiresInSecs: Long,
+        scope: String
+    ): String =
+        if (isLoaded) runCatching {
+            nativeAttachDeviceSession(accessToken, refreshToken, expiresInSecs, scope)
+        }.getOrDefault("{\"status\":\"error\",\"error\":\"native call failed\"}")
+        else "{\"status\":\"error\",\"error\":\"native not loaded\"}"
 
     fun logout(): String =
         if (isLoaded) runCatching { nativeLogout() }.getOrDefault("{\"ok\":true}")

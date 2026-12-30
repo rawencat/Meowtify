@@ -216,6 +216,7 @@ fn rotate_session(
 /// the user at `verification_uri_complete` before polling the token endpoint.
 pub async fn start_device_login(scope: &str) -> Result<DeviceCode, SpotifyError> {
     let client = crate::proxy::client_builder()
+        .http1_only()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(15))
         .pool_max_idle_per_host(0)
@@ -317,6 +318,7 @@ pub fn poll_retryable(err: &SpotifyError) -> bool {
 /// Polls the token endpoint for a pending device code.
 pub async fn poll_device_token(device_code: &str) -> Result<DevicePoll, SpotifyError> {
     let client = crate::proxy::client_builder()
+        .http1_only()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(15))
         .pool_max_idle_per_host(0)
