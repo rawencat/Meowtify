@@ -172,8 +172,8 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
             .fillMaxSize()
             .background(if (isApple || isTidal) MystifyColors.AppleBackground else MystifyColors.Background)
     ) {
-        // Subtle animated Liquid Glass aurora backdrop for Apple Music when no custom wallpaper is set
-        if (isApple && wallpaperBitmap == null) {
+        // Subtle animated Liquid Glass aurora backdrop for Apple Music when enabled & no custom wallpaper is set
+        if (isApple && state.lyricsLiquidBg && wallpaperBitmap == null) {
             val auroraBase = currentTrack?.let { androidx.compose.ui.graphics.Color(it.artColorStart) }
                 ?: androidx.compose.ui.graphics.Color(0xFFFA2D48)
             LiquidGlassAmbientBackground(
@@ -236,6 +236,11 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                 onClearWallpaper = { repository.clearCustomWallpaper() },
                 onSetCustomAccentArgb = { repository.setCustomAccentArgb(it) },
                 onSetShowMystifyExtras = { repository.setShowMystifyExtras(it) },
+                onSetLyricsLiquidBg = { repository.setLyricsLiquidBg(it) },
+                onSetLyricsDepthBlur = { repository.setLyricsDepthBlur(it) },
+                onSetLyricsLongNoteFx = { repository.setLyricsLongNoteFx(it) },
+                onSetLyricsCascadeScroll = { repository.setLyricsCascadeScroll(it) },
+                onSetLyricsSoloDots = { repository.setLyricsSoloDots(it) },
                 onOpenDownloads = {
                     showSettings = false
                     openCollectionUri = null

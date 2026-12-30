@@ -1,6 +1,7 @@
 package com.mystify.mobile.ui.screens
 
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -90,12 +91,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -120,7 +123,9 @@ import com.mystify.mobile.ui.components.ApplePauseIcon
 import com.mystify.mobile.ui.components.ApplePlayIcon
 import com.mystify.mobile.ui.components.AppleQueueIcon
 import com.mystify.mobile.ui.components.ArtworkBox
+import com.mystify.mobile.ui.components.InstrumentalDots
 import com.mystify.mobile.ui.components.LiquidGlassAmbientBackground
+import com.mystify.mobile.ui.components.LyricCardShareModal
 import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.components.SpotifyDevicesIcon
 import com.mystify.mobile.ui.components.SpotifyQueueIcon
@@ -183,6 +188,7 @@ fun NowPlayingSheet(
     var showMoreModal by remember { mutableStateOf(false) }
     var showTimerModal by remember { mutableStateOf(false) }
     var showDevicesModal by remember { mutableStateOf(false) }
+    var showLyricShareModal by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragPositionMs by remember { mutableFloatStateOf(0f) }
@@ -220,8 +226,9 @@ fun NowPlayingSheet(
         label = "artScale"
     )
 
-    BackHandler(enabled = showMoreModal || showTimerModal || showDevicesModal || subView != PlayerSubView.ART) {
+    BackHandler(enabled = showLyricShareModal || showMoreModal || showTimerModal || showDevicesModal || subView != PlayerSubView.ART) {
         when {
+            showLyricShareModal -> showLyricShareModal = false
             showMoreModal -> showMoreModal = false
             showTimerModal -> showTimerModal = false
             showDevicesModal -> showDevicesModal = false
@@ -262,7 +269,7 @@ fun NowPlayingSheet(
                 }
             )
     ) {
-        if (isAppleMusic) {
+        if (state.lyricsLiquidBg && (isAppleMusic || subView == PlayerSubView.LYRICS)) {
             LiquidGlassAmbientBackground(
                 primaryColor = topBg,
                 isPlaying = state.player.isPlaying,
@@ -385,6 +392,18 @@ fun NowPlayingSheet(
             )
         }
 
+        // Lyric Card PNG Screenshot / Export Modal (styled to active theme)
+        if (showLyricShareModal) {
+            LyricCardShareModal(
+                track = track,
+                uiStyle = uiStyle,
+                activeLyricIndex = activeLyricIndex,
+                dominantColor = topBg,
+                formatLabel = state.player.formatLabel,
+                onDismiss = { showLyricShareModal = false }
+            )
+        }
+
         // Real Modal Bottom Sheet for the 3-dots menu (with Speed, Pitch, Effects, Actions)
         if (showMoreModal) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -406,6 +425,10 @@ fun NowPlayingSheet(
                     onOpenLyrics = {
                         showMoreModal = false
                         subView = PlayerSubView.LYRICS
+                    },
+                    onShareLyricCard = {
+                        showMoreModal = false
+                        showLyricShareModal = true
                     },
                     onCycleRepeat = onCycleRepeat,
                     onToggleShuffle = onToggleShuffle,
@@ -439,6 +462,7 @@ private fun TrackOptionsModalContent(
     onToggleDownload: () -> Unit,
     onShare: () -> Unit,
     onOpenLyrics: () -> Unit,
+    onShareLyricCard: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleEq: () -> Unit,
@@ -655,6 +679,7 @@ private fun TrackOptionsModalContent(
         Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
         ModalActionRow(Icons.Filled.FormatQuote, "View Synced Lyrics", onClick = onOpenLyrics)
+        ModalActionRow(Icons.Filled.Share, "Share Lyrics Card (PNG)", tint = accent, onClick = onShareLyricCard)
         ModalActionRow(Icons.Filled.GraphicEq, "Equalizer Preset: ${eq.preset}") { onCycleEq() }
         ModalActionRow(Icons.Filled.Shuffle, "Shuffle: ${if (state.player.shuffle) "On" else "Off"}") { onToggleShuffle() }
         ModalActionRow(
@@ -771,7 +796,19 @@ private fun SpotifyNormalPlayer(
                             modifier = Modifier.fillMaxWidth(0.95f).aspectRatio(1f).shadow(14.dp, RoundedCornerShape(8.dp))
                         )
                     }
-                    PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, lyricsCardColor, false, onSeek)
+                    PlayerSubView.LYRICS -> FullLyricsPanel(
+                    track = track,
+                    positionMs = state.player.positionMs,
+                    activeIndex = activeLyricIndex,
+                    showTranslations = true,
+                    cardColor = if (state.lyricsLiquidBg) Color.Transparent else lyricsCardColor,
+                    isGlass = false,
+                    enableDepthBlur = state.lyricsDepthBlur,
+                    enableLongNoteFx = state.lyricsLongNoteFx,
+                    enableCascadeScroll = state.lyricsCascadeScroll,
+                    enableSoloDots = state.lyricsSoloDots,
+                    onSeek = onSeek
+                )
                     PlayerSubView.QUEUE -> QueuePanel(state, accent, false, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
                 }
             }
@@ -1042,7 +1079,19 @@ private fun AppleMusic2026Player(
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when (view) {
-                            PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, showTranslations, Color.Transparent, true, onSeek)
+                            PlayerSubView.LYRICS -> FullLyricsPanel(
+                                track = track,
+                                positionMs = state.player.positionMs,
+                                activeIndex = activeLyricIndex,
+                                showTranslations = showTranslations,
+                                cardColor = Color.Transparent,
+                                isGlass = true,
+                                enableDepthBlur = state.lyricsDepthBlur,
+                                enableLongNoteFx = state.lyricsLongNoteFx,
+                                enableCascadeScroll = state.lyricsCascadeScroll,
+                                enableSoloDots = state.lyricsSoloDots,
+                                onSeek = onSeek
+                            )
                             PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
                             else -> {}
                         }
@@ -1261,7 +1310,19 @@ private fun TidalNowPlayingPlayer(
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f).shadow(20.dp, RoundedCornerShape(6.dp))
                         )
                     }
-                    PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, Color.Black.copy(alpha = 0.25f), true, onSeek)
+                    PlayerSubView.LYRICS -> FullLyricsPanel(
+                        track = track,
+                        positionMs = state.player.positionMs,
+                        activeIndex = activeLyricIndex,
+                        showTranslations = true,
+                        cardColor = if (state.lyricsLiquidBg) Color.Transparent else Color.Black.copy(alpha = 0.25f),
+                        isGlass = true,
+                        enableDepthBlur = state.lyricsDepthBlur,
+                        enableLongNoteFx = state.lyricsLongNoteFx,
+                        enableCascadeScroll = state.lyricsCascadeScroll,
+                        enableSoloDots = state.lyricsSoloDots,
+                        onSeek = onSeek
+                    )
                     PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
                 }
             }
@@ -1483,6 +1544,10 @@ private fun FullLyricsPanel(
     showTranslations: Boolean,
     cardColor: Color,
     isGlass: Boolean,
+    enableDepthBlur: Boolean = true,
+    enableLongNoteFx: Boolean = true,
+    enableCascadeScroll: Boolean = true,
+    enableSoloDots: Boolean = true,
     onSeek: (Long) -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -1511,15 +1576,41 @@ private fun FullLyricsPanel(
                     val nextTime = track.lyrics.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 4_000L)
                     val isActive = index == activeIndex
                     val isPast = index < activeIndex
+                    val distance = kotlin.math.abs(index - activeIndex)
+                    val isInstrumentalGap = enableSoloDots &&
+                        isActive &&
+                        (nextTime - line.timeMs >= 5_000L) &&
+                        (positionMs - line.timeMs >= 2_800L) &&
+                        (nextTime - positionMs >= 900L)
+
                     val lineScale by animateFloatAsState(
                         targetValue = if (isActive && isGlass) 1.03f else 1f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
                         label = "lyricPop"
                     )
+                    // Optional cascade stagger delay on scroll transition
+                    val cascadeY by animateFloatAsState(
+                        targetValue = if (enableCascadeScroll) ((index - activeIndex).coerceIn(-3, 4) * 3f) else 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.82f,
+                            stiffness = (360f - (distance.coerceAtMost(4) * 55f))
+                        ),
+                        label = "lyricCascade"
+                    )
+                    val blurDp = if (enableDepthBlur && Build.VERSION.SDK_INT >= 31 && !isActive) {
+                        when (distance) {
+                            1 -> 0.dp
+                            2 -> 1.6.dp
+                            else -> 3.0.dp
+                        }
+                    } else 0.dp
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .scale(lineScale)
+                            .graphicsLayer { translationY = cascadeY }
+                            .let { m -> if (blurDp > 0.dp) m.blur(blurDp) else m }
                             .clickable { onSeek(line.timeMs) }
                             .alpha(if (isActive) 1f else if (isPast) 0.56f else 0.36f)
                     ) {
@@ -1530,8 +1621,12 @@ private fun FullLyricsPanel(
                             isActive = isActive,
                             isPast = isPast,
                             fontSize = if (isGlass) 31.sp else 26.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            enableLongNoteFx = enableLongNoteFx
                         )
+                        if (isInstrumentalGap) {
+                            InstrumentalDots(color = Color.White.copy(alpha = 0.85f))
+                        }
                         if (showTranslations && !line.backgroundWords.isNullOrBlank()) {
                             Spacer(Modifier.height(3.dp))
                             Text(line.backgroundWords, color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp, fontWeight = FontWeight.Medium)

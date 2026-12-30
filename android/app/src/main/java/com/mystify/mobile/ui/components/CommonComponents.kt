@@ -9,6 +9,7 @@ import android.view.TextureView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -164,10 +165,46 @@ fun ProfileAvatar(
     }
 }
 
+@Composable
+fun InstrumentalDots(
+    color: Color = Color.White,
+    modifier: Modifier = Modifier
+) {
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "soloDots")
+    val phase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "soloPhase"
+    )
+    Row(
+        modifier = modifier.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { idx ->
+            val d = kotlin.math.abs(phase - idx).coerceAtMost(1f)
+            val s = 0.85f + (1f - d) * 0.40f
+            val a = 0.30f + (1f - d) * 0.70f
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .scale(s)
+                    .alpha(a)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+    }
+}
+
 /**
  * Renders a lyric line with a silky sweeping horizontal gradient across words as they are sung.
- * Measures actual text layout width so the gradient sweep tracks accurately across any screen size,
- * and smoothly interpolates active syllable progress when word-by-word timestamps are present.
+ * Core word-by-word advancement is always enabled; [enableLongNoteFx] adds subtle elastic lift/pulse
+ * on held notes (lines >= 750ms) when turned on in Settings.
  */
 @Composable
 fun WordByWordLyricText(
@@ -179,6 +216,7 @@ fun WordByWordLyricText(
     fontSize: TextUnit,
     fontWeight: FontWeight = FontWeight.Bold,
     maxLines: Int = Int.MAX_VALUE,
+    enableLongNoteFx: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (!isActive) {
@@ -196,8 +234,22 @@ fun WordByWordLyricText(
     }
 
     val lineEnd = (line.endMs ?: nextLineMs).coerceAtLeast(line.timeMs + 600L)
-    val lineProgress = ((positionMs - line.timeMs).toFloat() / (lineEnd - line.timeMs).toFloat()).coerceIn(0f, 1f)
+    val durMs = (lineEnd - line.timeMs).coerceAtLeast(600L)
+    val lineProgress = ((positionMs - line.timeMs).toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
     var measuredWidth by remember(line.text) { mutableFloatStateOf(0f) }
+
+    // Optional gentle elastic lift & wave on sustained notes (inspired by Letras Vivas)
+    val isLongHeld = enableLongNoteFx && durMs >= 2600L && lineProgress in 0.08f..0.95f
+    val fxModifier = if (isLongHeld) {
+        val wave = kotlin.math.sin((positionMs - line.timeMs) / 1000.0 * 4.2).toFloat()
+        val pulse = 1.0f + 0.014f * wave
+        val liftPx = -3.0f - 2.2f * kotlin.math.abs(wave)
+        Modifier.graphicsLayer {
+            scaleX = pulse
+            scaleY = pulse
+            translationY = liftPx
+        }
+    } else Modifier
 
     if (line.syllables.isNotEmpty()) {
         val utf8 = line.text.toByteArray(Charsets.UTF_8)
@@ -226,7 +278,7 @@ fun WordByWordLyricText(
             lineHeight = fontSize * 1.24f,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = modifier
+            modifier = modifier.then(fxModifier)
         )
     } else {
         // Real measured sweeping gradient wave (pure white sung -> soft glowing feather -> translucent unsung)
@@ -254,6 +306,7 @@ fun WordByWordLyricText(
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { layout -> measuredWidth = layout.size.width.toFloat() },
             modifier = modifier
+                .then(fxModifier)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()

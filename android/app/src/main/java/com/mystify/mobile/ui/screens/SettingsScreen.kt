@@ -124,6 +124,11 @@ fun SettingsScreen(
     onClearWallpaper: () -> Unit = {},
     onSetCustomAccentArgb: (Long?) -> Unit = {},
     onSetShowMystifyExtras: (Boolean) -> Unit = {},
+    onSetLyricsLiquidBg: (Boolean) -> Unit = {},
+    onSetLyricsDepthBlur: (Boolean) -> Unit = {},
+    onSetLyricsLongNoteFx: (Boolean) -> Unit = {},
+    onSetLyricsCascadeScroll: (Boolean) -> Unit = {},
+    onSetLyricsSoloDots: (Boolean) -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onToggleGridView: () -> Unit,
     onStartSpotifyLogin: () -> Unit,
@@ -417,6 +422,54 @@ fun SettingsScreen(
                     checked = state.libraryGridView,
                     accent = accent,
                     onChange = { onToggleGridView() }
+                )
+            }
+        }
+
+        // Lyrics Effects (word-by-word progression stays ALWAYS ON)
+        item {
+            SectionTitle("Lyrics")
+            SettingsCard {
+                Text(
+                    "Singing progression gradient is always active. Toggle extra effects below:",
+                    color = MystifyColors.TextSecondary,
+                    fontSize = 11.5.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                SettingsToggleRow(
+                    title = "Animated Liquid Background",
+                    subtitle = "Drifting cover colors behind lyrics & Apple Music player",
+                    checked = state.lyricsLiquidBg,
+                    accent = accent,
+                    onChange = onSetLyricsLiquidBg
+                )
+                SettingsToggleRow(
+                    title = "Depth Blur on Distant Lines",
+                    subtitle = "Subtle focus blur on verses far from the active line (Android 12+)",
+                    checked = state.lyricsDepthBlur,
+                    accent = accent,
+                    onChange = onSetLyricsDepthBlur
+                )
+                SettingsToggleRow(
+                    title = "Long-Note Elastic Motion",
+                    subtitle = "Gentle breathing lift when a verse is held",
+                    checked = state.lyricsLongNoteFx,
+                    accent = accent,
+                    onChange = onSetLyricsLongNoteFx
+                )
+                SettingsToggleRow(
+                    title = "Cascade Scroll Motion",
+                    subtitle = "Staggered spring follow between lyric lines",
+                    checked = state.lyricsCascadeScroll,
+                    accent = accent,
+                    onChange = onSetLyricsCascadeScroll
+                )
+                SettingsToggleRow(
+                    title = "Instrumental Dots",
+                    subtitle = "Show animated 3-dot pulse during long gaps (≥ 5 s)",
+                    checked = state.lyricsSoloDots,
+                    accent = accent,
+                    onChange = onSetLyricsSoloDots
                 )
             }
         }

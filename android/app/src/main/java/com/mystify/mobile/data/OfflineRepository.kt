@@ -49,6 +49,11 @@ data class MystifyUiState(
     val wallpaperCardAlpha: Float = 0.42f,
     val customAccentArgb: Long? = null,
     val showMystifyExtras: Boolean = false,
+    val lyricsLiquidBg: Boolean = true,
+    val lyricsDepthBlur: Boolean = true,
+    val lyricsLongNoteFx: Boolean = true,
+    val lyricsCascadeScroll: Boolean = true,
+    val lyricsSoloDots: Boolean = true,
     val connectDevices: List<ConnectDevice> = emptyList(),
     val isLoadingDevices: Boolean = false
 ) {
@@ -159,6 +164,11 @@ class OfflineRepository(private val context: Context) {
             wallpaperCardAlpha = loadWallpaperCardAlpha(),
             customAccentArgb = loadCustomAccentArgb(),
             showMystifyExtras = loadShowMystifyExtras(),
+            lyricsLiquidBg = loadUiBool("lyrics_liquid_bg", true),
+            lyricsDepthBlur = loadUiBool("lyrics_depth_blur", true),
+            lyricsLongNoteFx = loadUiBool("lyrics_long_note_fx", true),
+            lyricsCascadeScroll = loadUiBool("lyrics_cascade_scroll", true),
+            lyricsSoloDots = loadUiBool("lyrics_solo_dots", true),
             player = PlayerSnapshot(
                 currentTrackUri = savedLast?.first?.uri,
                 contextLabel = savedLast?.second ?: "Liked Songs",
@@ -1127,6 +1137,31 @@ class OfflineRepository(private val context: Context) {
         saveUiPrefs()
     }
 
+    fun setLyricsLiquidBg(on: Boolean) {
+        _state.update { it.copy(lyricsLiquidBg = on) }
+        saveUiPrefs()
+    }
+
+    fun setLyricsDepthBlur(on: Boolean) {
+        _state.update { it.copy(lyricsDepthBlur = on) }
+        saveUiPrefs()
+    }
+
+    fun setLyricsLongNoteFx(on: Boolean) {
+        _state.update { it.copy(lyricsLongNoteFx = on) }
+        saveUiPrefs()
+    }
+
+    fun setLyricsCascadeScroll(on: Boolean) {
+        _state.update { it.copy(lyricsCascadeScroll = on) }
+        saveUiPrefs()
+    }
+
+    fun setLyricsSoloDots(on: Boolean) {
+        _state.update { it.copy(lyricsSoloDots = on) }
+        saveUiPrefs()
+    }
+
     fun clearCustomWallpaper() {
         scope.launch(Dispatchers.IO) {
             runCatching { wallpaperFile.delete() }
@@ -1172,6 +1207,11 @@ class OfflineRepository(private val context: Context) {
                     .put("wallpaper_blur", s.wallpaperBlurDp.toDouble())
                     .put("wallpaper_card_alpha", s.wallpaperCardAlpha.toDouble())
                     .put("show_mystify_extras", s.showMystifyExtras)
+                    .put("lyrics_liquid_bg", s.lyricsLiquidBg)
+                    .put("lyrics_depth_blur", s.lyricsDepthBlur)
+                    .put("lyrics_long_note_fx", s.lyricsLongNoteFx)
+                    .put("lyrics_cascade_scroll", s.lyricsCascadeScroll)
+                    .put("lyrics_solo_dots", s.lyricsSoloDots)
                 if (s.customAccentArgb != null) {
                     obj.put("custom_accent_argb", s.customAccentArgb)
                 }
@@ -1201,10 +1241,12 @@ class OfflineRepository(private val context: Context) {
         if (o.has("custom_accent_argb")) o.getLong("custom_accent_argb") else null
     }.getOrNull()
 
-    private fun loadShowMystifyExtras(): Boolean = runCatching {
-        if (!uiPrefsFile.exists()) return false
-        JSONObject(uiPrefsFile.readText()).optBoolean("show_mystify_extras", false)
-    }.getOrDefault(false)
+    private fun loadShowMystifyExtras(): Boolean = loadUiBool("show_mystify_extras", false)
+
+    private fun loadUiBool(key: String, defaultValue: Boolean): Boolean = runCatching {
+        if (!uiPrefsFile.exists()) return defaultValue
+        JSONObject(uiPrefsFile.readText()).optBoolean(key, defaultValue)
+    }.getOrDefault(defaultValue)
 
     fun setSleepTimerMinutes(minutes: Int) {
         if (minutes <= 0) {
