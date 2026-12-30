@@ -402,14 +402,16 @@ pub fn strip(ctx: &mut Context, maximized: bool, native: bool) -> Option<Action>
     } else {
         frame(&mut ui, maximized)
     };
-    text(
-        &mut ui,
-        rect(24., 7., 100., 26.),
-        "Meowtify",
-        13.,
-        Weight::Bold,
-        text_color(),
-    );
+    if !css::apple_music() {
+        text(
+            &mut ui,
+            rect(24., 7., 100., 26.),
+            "Meowtify",
+            13.,
+            Weight::Bold,
+            text_color(),
+        );
+    }
     let bar = rect(a.right() - 102., 8., 92., 26.);
     let over = ui.interact(ui.make_id("bar"), bar, Sense::Hover).hovered;
     let theme = css::active();

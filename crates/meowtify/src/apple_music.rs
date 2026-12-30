@@ -41,7 +41,7 @@ impl Desk {
         let s = ctx.screen;
         self.v.library_typing = false;
         self.v.playlist_find_typing = false;
-        let strip = if self.v.fullscreen { 0. } else { chrome::top_inset(28.) };
+        let strip = 0.;
         let song = self.audio.now_playing.clone();
         let pane_mode = !matches!(self.v.pane, Pane::None | Pane::Lyrics);
         let lyrics_mode = self.v.lyrics_open || self.v.pane == Pane::Lyrics;
@@ -82,15 +82,19 @@ impl Desk {
         ];
 
         if expand < 0.999 {
+            let main_inner = Rect {
+                min: vec2(main.left() + 44., main.top()),
+                max: vec2((main.right() - 44.).max(main.left() + 200.), main.bottom()),
+            };
             match song.as_ref().filter(|_| lyrics_mode) {
                 Some(song) => self.lyrics_page(
                     ctx,
-                    Rect { min: main.min + vec2(0., 38.), max: vec2(main.max.x, pill_rect.top() - 10.) },
+                    Rect { min: main.min + vec2(0., 46.), max: vec2(main.max.x, pill_rect.top() - 10.) },
                     song,
                     1. - expand,
                 ),
-                // Generous matte horizontal separation (48px) away from sidebar edge
-                None => self.content(ctx, main, (1. - expand * 2.).max(0.), (36., 92.), (0., 48.), 1., 0.),
+                // Real 44px horizontal margin on BOTH left and right sides away from sidebar and window edge
+                None => self.content(ctx, main_inner, (1. - expand * 2.).max(0.), (46., 92.), (0., 24.), 1., 0.),
             }
             self.v.page_targets = self.v.right_targets.len();
 
@@ -187,10 +191,10 @@ impl Desk {
     /// ONLY Search, Home, New -> Library -> Playlists (All Playlists & Liked Songs only!).
     fn apple_sidebar(&mut self, ui: &mut Ui, a: Rect) {
         let w = a.width();
-        ui.painter().icon(vec2(a.left() + 30., a.top() + 32.), 22., Icon::AppleMusicLogo, Color::WHITE);
-        text(ui, sub(a, 46., 15., w - 88., 34.), "music", 21., Weight::Bold, Color::WHITE);
+        ui.painter().icon(vec2(a.left() + 30., a.top() + 30.), 22., Icon::AppleMusicLogo, Color::WHITE);
+        text(ui, sub(a, 47., 14., w - 72., 32.), "Meowtify", 19., Weight::Bold, Color::WHITE);
 
-        let mut y = 78.;
+        let mut y = 74.;
         let search_open = matches!(self.route, Route::Search(_)) || self.v.focus_search;
         if search_open {
             ui.in_rect("apple-find", sub(a, 16., y, w - 32., 32.), |ui| {
@@ -798,24 +802,23 @@ impl Desk {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Minimal flat top utility icons (NO frosted glass pills)
-    // -------------------------------------------------------------------------
+    // Minimal flat top utility icons, aligned to main's 44px margin and clear of window controls
     fn apple_floating_nav(&mut self, ctx: &mut Context, main: Rect, shown: f32) {
-        let nav_rect = rect(main.left() + 10., main.top() + 6., 58., 28.);
+        let nav_rect = rect(main.left() + 38., main.top() + 10., 64., 28.);
         let id_l = Id::new("apple-float-nav");
         let layer_l = ctx.layer(id_l, Order::Bar);
         let mut ui_l = Ui::new(ctx, layer_l, id_l, nav_rect);
         ui_l.opacity = shown;
         self.history_buttons(&mut ui_l, nav_rect);
 
-        let util_rect = rect(main.right() - 72., main.top() + 6., 62., 28.);
+        // Sit left of the minimize/maximize/close strip (right - 112px) with crisp separation
+        let util_rect = rect(main.right() - 186., main.top() + 10., 68., 28.);
         let id_r = Id::new("apple-float-util");
         let layer_r = ctx.layer(id_r, Order::Bar);
         let mut ui_r = Ui::new(ctx, layer_r, id_r, util_rect);
         ui_r.opacity = shown;
         self.pitch_bar_button(&mut ui_r, sub(util_rect, 0., 0., 28., 28.));
-        if icon(&mut ui_r, "apple-devices", sub(util_rect, 32., 0., 28., 28.), Icon::Cast, tr("Devices"), self.v.pane == Pane::Connect) {
+        if icon(&mut ui_r, "apple-devices", sub(util_rect, 38., 0., 28., 28.), Icon::Cast, tr("Devices"), self.v.pane == Pane::Connect) {
             self.flip(Pane::Connect);
         }
     }
@@ -824,7 +827,6 @@ impl Desk {
     // Flat crisp bottom playback capsule matching media_1798615453206_6076b27b.png
     // -------------------------------------------------------------------------
     fn apple_bottom_pill(&mut self, ctx: &mut Context, a: Rect, shown: f32) {
-        let mut vol_btn_rect = Rect::default();
         let vol_id = apple_vol_popup_id();
         let id = Id::new("apple-bottom-pill");
         let layer = ctx.layer(id, Order::Bar);
@@ -944,7 +946,7 @@ impl Desk {
             .and_then(|id| self.v.connect_volume.as_ref().filter(|rv| rv.target == id).map(|rv| rv.value))
             .unwrap_or(self.audio.volume);
         let spk_ic = if cur_vol <= 0.001 { Icon::VolumeX } else if cur_vol < 0.5 { Icon::VolumeLow } else { Icon::Volume };
-        vol_btn_rect = Rect::from_center_size(vec2(rx + 13., cy), Vec2::splat(26.));
+        let vol_btn_rect = Rect::from_center_size(vec2(rx + 13., cy), Vec2::splat(26.));
         let vol_open = ui.ctx.popup_open(vol_id);
         if ui.add_enabled(!locked, |ui| icon(&mut *ui, "apple-vol-btn", vol_btn_rect, spk_ic, tr("Volume"), vol_open)) {
             ui.ctx.toggle_popup(vol_id);
