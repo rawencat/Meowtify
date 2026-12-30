@@ -151,18 +151,18 @@ impl Desk {
             p.fill(r, 16., tone(0.028));
             p.stroke(r, 16., 1., tone(0.09));
         }
-        ui.padded(vec2(14., 12.), |ui| {
+        ui.padded(vec2(16., 14.), |ui| {
             let old = ui.spacing;
             ui.spacing = 8.;
             body(self, ui);
             ui.spacing = old;
         });
-        let used_h = (ui.cursor.y - start.y).max(0.);
+        let used_h = (ui.cursor.y - start.y - 6.).max(0.);
         if (used_h - prev_h).abs() > 0.5 {
             ui.ctx.set(box_id, used_h);
             ui.ctx.request_repaint();
         }
-        ui.space(6.);
+        ui.space(8.);
     }
 
     /// Indents the expanded body of a [`fold`] with a vertical accent guide bar.
@@ -188,37 +188,51 @@ impl Desk {
     fn settings_tabs(&mut self, ui: &mut Ui) {
         ui.space(12.);
         let full = ui.available_width();
-        let gap = 8.;
-        let mut lines: Vec<Vec<(SettingsTab, f32)>> = Vec::new();
-        let mut line = Vec::new();
-        let mut used = 0.;
-        for tab in SettingsTab::ALL {
-            let w = ui.ctx.measure(tr(tab.label()), 13., Weight::Semibold).x + 26.;
-            if !line.is_empty() && used + w > full {
-                lines.push(std::mem::take(&mut line));
-                used = 0.;
-            }
-            used += w + gap;
-            line.push((tab, w));
+        let gap = 6.;
+        let bar_id = ui.make_id("settings-tab-bar");
+        let start = ui.next_pos();
+        let prev_h: f32 = ui.ctx.get(bar_id);
+        if prev_h > 0. {
+            let bg = rect(start.x, start.y, full, prev_h);
+            ui.painter().fill(bg, 12., tone(0.03));
+            ui.painter().stroke(bg, 12., 1., tone(0.07));
         }
-        if !line.is_empty() {
-            lines.push(line);
-        }
-        for line in lines {
-            let r = row(ui, 34.);
-            let mut x = r.left();
-            for (tab, w) in line {
-                let b = rect(x, r.top() + 1., w, 32.);
-                if chip(ui, ("settings-tab", tab as usize), b, tr(tab.label()), 13., self.v.settings_tab == tab) {
-                    self.v.settings_tab = tab;
-                    ui.ctx.request_repaint();
+        ui.padded(vec2(6., 6.), |ui| {
+            let inner_w = ui.available_width();
+            let mut lines: Vec<Vec<(SettingsTab, f32)>> = Vec::new();
+            let mut line = Vec::new();
+            let mut used = 0.;
+            for tab in SettingsTab::ALL {
+                let w = ui.ctx.measure(tr(tab.label()), 13., Weight::Semibold).x + 28.;
+                if !line.is_empty() && used + w > inner_w {
+                    lines.push(std::mem::take(&mut line));
+                    used = 0.;
                 }
-                x += w + gap;
+                used += w + gap;
+                line.push((tab, w));
             }
+            if !line.is_empty() {
+                lines.push(line);
+            }
+            for line in lines {
+                let r = row(ui, 32.);
+                let mut x = r.left();
+                for (tab, w) in line {
+                    let b = rect(x, r.top(), w, 32.);
+                    if chip(ui, ("settings-tab", tab as usize), b, tr(tab.label()), 13., self.v.settings_tab == tab) {
+                        self.v.settings_tab = tab;
+                        ui.ctx.request_repaint();
+                    }
+                    x += w + gap;
+                }
+            }
+        });
+        let used_h = (ui.cursor.y - start.y).max(0.);
+        if (used_h - prev_h).abs() > 0.5 {
+            ui.ctx.set(bar_id, used_h);
+            ui.ctx.request_repaint();
         }
-        ui.space(8.);
-        let sep = row(ui, 1.);
-        ui.painter().fill(sep, 0., tone(0.08));
+        ui.space(6.);
     }
 
     pub fn settings(&mut self, ui: &mut Ui) {
@@ -636,55 +650,67 @@ impl Desk {
         self.settings_card(
             ui,
             "appearance-layout",
-            tr("Theme & Layout"),
-            tr("Pick your visual layout — your taskbar icon stays independent"),
+            tr("Layout"),
+            tr("Choose your desktop interface layout"),
             |this, ui| {
                 use skin::Choice;
-                let a = row(ui, skin::cards_height(ui.available_width(), Choice::ALL.len()));
-                let whole = this.whole_theme() || this.v.gallery;
-                let on = if whole { Choice::Themes } else { Choice::Layout(this.extra.skin.unwrap_or_default()) };
-                match skin::cards(ui, a, &Choice::ALL, Some(on)) {
-                    Some(Choice::Layout(skin)) => this.leave_gallery(ui.ctx, skin),
-                    Some(Choice::Themes) => this.v.gallery = true,
-                    None => (),
+                // Balanced 2x2 grid: Spotify, TIDAL, Apple Music, Liquid Glass (no orphan 5th slot)
+                let a = row(ui, skin::cards_height(ui.available_width(), Choice::LAYOUTS.len()));
+                let active_skin = this.extra.skin.unwrap_or_default();
+                if let Some(Choice::Layout(skin)) = skin::cards(ui, a, &Choice::LAYOUTS, Some(Choice::Layout(active_skin))) {
+                    if skin == Skin::Spotify {
+                        this.set_skin(ui.ctx, skin);
+                    } else {
+                        this.leave_gallery(ui.ctx, skin);
+                    }
                 }
                 if css::apple_music() {
-                    ui.space(6.);
+                    ui.space(4.);
                     if this.setting_switch(ui, tr("Tint Apple Music from artwork"), this.extra.apple_artwork_tint) {
                         this.extra.apple_artwork_tint ^= true;
                         this.save();
                         ui.ctx.request_repaint();
                     }
-                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for pure matte dark gray surfaces."));
+                    setting_hint(ui, tr("Uses the playing cover color across the window. Turn off for flat matte dark gray surfaces."));
                 }
             },
         );
 
+        // Ready-made & custom Themes gallery is compatible with Spotify ONLY
+        if css::spotify() {
+            self.settings_card(
+                ui,
+                "appearance-spotify-themes",
+                tr("Spotify Themes"),
+                tr("Ready-made looks and custom themes — Spotify layout only"),
+                |this, ui| {
+                    this.theme_gallery(ui);
+                },
+            );
+        }
+
         self.settings_card(
             ui,
             "appearance-style",
-            tr("Colors & Wallpaper"),
-            tr("Accent palette, custom background, and interface scale"),
+            tr("Colors, Wallpaper & Scale"),
+            tr("Accent palette, custom background image, and interface zoom"),
             |this, ui| {
                 let searching = !this.v.settings_find.query.is_empty();
-                let whole = this.whole_theme() || this.v.gallery;
-                let head = |this: &mut Self, ui: &mut Ui, label: &str| {
-                    ui.space(2.);
-                    let a = row(ui, 32.);
-                    this.v.settings_find.mark(ui, a, label);
-                    text(ui, a, label, 15., Weight::Semibold, WHITE);
-                    right(ui, a, &this.theme_name(), 13.5, Weight::Medium, MUTED);
-                };
-                let gallery = whole || searching;
-                if gallery {
-                    head(this, ui, tr("Themes"));
-                    this.theme_gallery(ui);
-                }
-                if !gallery || searching {
-                    head(this, ui, tr("Colors"));
+                let show_colors = !this.whole_theme() || !css::spotify() || searching;
+                if show_colors {
+                    let hdr = row(ui, 26.);
+                    text(ui, hdr, tr("Accent palette"), 13.5, Weight::Semibold, WHITE);
+                    right(ui, hdr, &this.theme_name(), 12.5, Weight::Medium, MUTED);
                     this.theme_settings(ui);
+                    ui.space(6.);
+                    let sep = row(ui, 1.);
+                    ui.painter().fill(sep, 0., tone(0.08));
+                    ui.space(4.);
                 }
                 this.background_settings(ui);
+                ui.space(4.);
+                let sep = row(ui, 1.);
+                ui.painter().fill(sep, 0., tone(0.08));
                 ui.space(4.);
                 this.zoom_level(ui);
             },
@@ -694,7 +720,7 @@ impl Desk {
             ui,
             "appearance-chrome",
             tr("Workspace & Chrome"),
-            tr("Sidebar behavior, player bar span, canvas, and custom CSS"),
+            tr("Sidebar behavior, player bar layout, canvas, and custom CSS"),
             |this, ui| {
                 // The bar of the other version always reaches over the whole window.
                 if !css::spotify() && !css::apple_music() && this.setting_switch(ui, tr("Player bar across the whole window"), this.extra.wide_bar) {

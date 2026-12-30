@@ -159,7 +159,8 @@ pub fn cards_height(w: f32, n: usize) -> f32 {
     let cols = grid_cols(n);
     let rows = (n + cols - 1) / cols;
     let cw = (w - 16. * (cols - 1) as f32) / cols as f32;
-    let ch = (cw - 24.) * 0.59 + 96.;
+    let pic_h = (cw - 24.) * 0.50;
+    let ch = pic_h + 84.;
     rows as f32 * ch + (rows.saturating_sub(1)) as f32 * 14.
 }
 
@@ -184,14 +185,14 @@ pub fn cards(ui: &mut Ui, a: Rect, choices: &[Choice], on: Option<Choice>) -> Op
         let t = ui.ctx.animate_bool(r.id.with("on"), on == Some(choice), Tuning::SNAP);
         ui.painter().fill(b, 12., Color::white(0.06 + 0.05 * hv));
         ui.painter().stroke(b, 12., 2., accent_color().fade(t.max(hv * 0.5)));
-        let pic = sub(b, 12., 12., w - 24., (w - 24.) * 0.59);
+        let pic = sub(b, 12., 12., w - 24., (w - 24.) * 0.50);
         let what = match choice {
             Choice::Layout(skin) => {
                 preview(ui, pic, skin);
                 match skin {
                     Skin::Spotify => tr("Classic flat dark layout. Lightest on the GPU."),
                     Skin::Tidal => tr("Pure black, crisp white controls, sharp covers."),
-                    Skin::AppleMusic => tr("Pure black or artwork-tinted frosted glass."),
+                    Skin::AppleMusic => tr("Flat matte dark layout with floating capsule player."),
                     Skin::Glass => tr("Blurred glass over the artwork."),
                 }
             }
@@ -264,6 +265,13 @@ impl Desk {
         if css::spotify() && !matches!(skin, Skin::Spotify | Skin::Tidal) && self.editing_mix() {
             self.request_mix_action(mixer::MixAction::ChangeSkin(skin), ctx);
             return;
+        }
+        // Preset gallery themes are Spotify-only; clear them when switching to any other layout.
+        if skin != Skin::Spotify {
+            self.v.gallery = false;
+            if self.whole_theme() {
+                self.extra.theme.clear();
+            }
         }
         self.extra.skin = Some(skin);
         css::set_skin(skin);
