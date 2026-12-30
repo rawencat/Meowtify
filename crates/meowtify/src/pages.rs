@@ -1382,27 +1382,70 @@ impl Desk {
         if !raw.is_empty() {
             let enabled = ui.enabled;
             ui.enabled &= len > 0;
-            let pressed = if flat && self.mixes(&context) {
-                mixer::mix_play(ui, mid(0., z, z), on && self.audio.is_playing(), on && self.audio.audio_loading)
-            } else {
-                play(ui, "context", mid(0., z, z), on && self.audio.is_playing(), on && self.audio.audio_loading)
-            };
-            if pressed {
-                if on { self.toggle() } else { self.start_collection(&label, &context, &tracks(), None) }
-            }
-            x = z + if flat { 20. } else { 14. };
-            // Episodes have an order, and one song has nothing to shuffle.
-            if raw.len() > 1 && !uri.starts_with("spotify:show:") {
-                if icon(ui, "random", mid(x - 4., side, side), Self::shuffle_style_icon(self.shuffle_mode()), tr("Shuffle"), on && self.audio.shuffle) {
-                    if on {
-                        self.toggle_shuffle_active()
-                    } else if flat && self.mixes(&context) {
-                        self.request_mix_action(mixer::MixAction::ShuffleList(name.into(), uri.into(), tracks().into_owned(), ui.ctx.frame as usize % len), ui.ctx);
-                    } else {
-                        self.start_collection(&label, &context, &tracks(), Some(ui.ctx.frame as usize % len));
-                    }
+            let pill_mode = matches!(css::active_skin(), Skin::Tidal | Skin::AppleMusic);
+            if pill_mode {
+                let play_label = if on && self.audio.is_playing() { tr("Pause") } else { tr("Play") };
+                let play_w = (ui.ctx.measure(play_label, 14., Weight::Bold).x + 56.).clamp(108., 150.);
+                let play_rect = mid(0., play_w, 42.);
+                let (pr, ph) = hit(ui, "context-pill", play_rect, play_label);
+                let bg = if css::tidal() {
+                    Color::WHITE.lerp(Color::hex(0xe2e2e6), ph * 0.35)
+                } else {
+                    Color::hex(0xf0f0f4).lerp(Color::WHITE, ph * 0.4)
+                };
+                ui.painter().fill(play_rect, Corner::Capsule, bg);
+                let ic = if on && self.audio.is_playing() { Icon::Pause } else { Icon::Play };
+                ui.painter().icon(vec2(play_rect.left() + 26., play_rect.center().y), 16., ic, Color::hex(0x0b0b0d));
+                text(ui, sub(play_rect, 40., 0., play_w - 48., 42.), play_label, 14., Weight::Bold, Color::hex(0x0b0b0d));
+                if pr.clicked() {
+                    if on { self.toggle() } else { self.start_collection(&label, &context, &tracks(), None) }
                 }
-                x += if flat { step } else { 46. }
+                x = play_w + 12.;
+                if raw.len() > 1 && !uri.starts_with("spotify:show:") {
+                    let shuf_label = tr("Shuffle");
+                    let shuf_w = (ui.ctx.measure(shuf_label, 14., Weight::Semibold).x + 54.).clamp(106., 156.);
+                    let sr = mid(x, shuf_w, 42.);
+                    let (shr, shh) = hit(ui, "shuffle-pill", sr, shuf_label);
+                    let sh_bg = Color::hex(if on && self.audio.shuffle { 0x2c2c32 } else { 0x1a1a1e }).lerp(Color::hex(0x2e2e34), shh);
+                    ui.painter().fill(sr, Corner::Capsule, sh_bg);
+                    ui.painter().stroke(sr, Corner::Capsule, 1., Color::white(if on && self.audio.shuffle { 0.35 } else { 0.12 }));
+                    let sh_tint = if on && self.audio.shuffle && css::apple_music() { accent_color() } else { Color::WHITE };
+                    ui.painter().icon(vec2(sr.left() + 24., sr.center().y), 15., Self::shuffle_style_icon(self.shuffle_mode()), sh_tint);
+                    text(ui, sub(sr, 38., 0., shuf_w - 44., 42.), shuf_label, 14., Weight::Semibold, sh_tint);
+                    if shr.clicked() {
+                        if on {
+                            self.toggle_shuffle_active()
+                        } else if flat && self.mixes(&context) {
+                            self.request_mix_action(mixer::MixAction::ShuffleList(name.into(), uri.into(), tracks().into_owned(), ui.ctx.frame as usize % len), ui.ctx);
+                        } else {
+                            self.start_collection(&label, &context, &tracks(), Some(ui.ctx.frame as usize % len));
+                        }
+                    }
+                    x += shuf_w + 14.;
+                }
+            } else {
+                let pressed = if flat && self.mixes(&context) {
+                    mixer::mix_play(ui, mid(0., z, z), on && self.audio.is_playing(), on && self.audio.audio_loading)
+                } else {
+                    play(ui, "context", mid(0., z, z), on && self.audio.is_playing(), on && self.audio.audio_loading)
+                };
+                if pressed {
+                    if on { self.toggle() } else { self.start_collection(&label, &context, &tracks(), None) }
+                }
+                x = z + if flat { 20. } else { 14. };
+                // Episodes have an order, and one song has nothing to shuffle.
+                if raw.len() > 1 && !uri.starts_with("spotify:show:") {
+                    if icon(ui, "random", mid(x - 4., side, side), Self::shuffle_style_icon(self.shuffle_mode()), tr("Shuffle"), on && self.audio.shuffle) {
+                        if on {
+                            self.toggle_shuffle_active()
+                        } else if flat && self.mixes(&context) {
+                            self.request_mix_action(mixer::MixAction::ShuffleList(name.into(), uri.into(), tracks().into_owned(), ui.ctx.frame as usize % len), ui.ctx);
+                        } else {
+                            self.start_collection(&label, &context, &tracks(), Some(ui.ctx.frame as usize % len));
+                        }
+                    }
+                    x += if flat { step } else { 46. }
+                }
             }
             if uri.starts_with("spotify:album:") || uri.starts_with("spotify:playlist:") || is_liked(uri) {
                 if icon(ui, "queue-all", mid(x - 4., side, side), Icon::Queue, tr("Add to queue"), false) {

@@ -538,11 +538,22 @@ pub fn controls(ctx: &mut Context, w: &Window) {
     }
 }
 
-/// The icon of the window and the tray.
-pub fn app_icon() -> rust_glass::WindowIcon {
-    let img = image::load_from_memory(include_bytes!("../../../assets/icon-64.png")).expect("the icon of the app").into_rgba8();
+/// Window and taskbar icon for the active skin.
+pub fn app_icon_for(skin: crate::model::Skin) -> rust_glass::WindowIcon {
+    let bytes: &[u8] = match skin {
+        crate::model::Skin::Spotify => include_bytes!("../../../assets/icon-spotify-64.png"),
+        crate::model::Skin::Tidal => include_bytes!("../../../assets/icon-tidal-64.png"),
+        crate::model::Skin::AppleMusic => include_bytes!("../../../assets/icon-apple-64.png"),
+        crate::model::Skin::Glass => include_bytes!("../../../assets/icon-glass-64.png"),
+    };
+    let img = image::load_from_memory(bytes).expect("the icon of the app").into_rgba8();
     let (width, height) = img.dimensions();
     rust_glass::WindowIcon { width, height, rgba: img.into_raw() }
+}
+
+/// Default window and tray icon.
+pub fn app_icon() -> rust_glass::WindowIcon {
+    app_icon_for(crate::model::Skin::Spotify)
 }
 
 #[cfg(test)]

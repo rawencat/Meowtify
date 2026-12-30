@@ -366,7 +366,7 @@ impl Desk {
         show_news
     }
     /// Blurred artwork behind everything.
-    fn backdrop(&mut self, ctx: &mut Context, g: ImageId) {
+    pub(crate) fn backdrop(&mut self, ctx: &mut Context, g: ImageId) {
         let p = self.pages.get(&self.route).cloned();
         let color = self
             .audio
@@ -461,62 +461,7 @@ impl Desk {
             }
         }
         let desktop = self.desktop_background(ctx, true);
-        if css::spotify() {
-            let all = ctx.screen;
-            if !desktop {
-                ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::BLACK));
-                if let Some((art, dim)) = self.background_picture() {
-                    self.art.custom_wallpaper(ctx, &self.jobs, &art, dim);
-                } else if self.cover_backdrop() {
-                    self.backdrop(ctx, g);
-                }
-            }
-            self.spotify_layout(ctx)
-        } else {
-            if desktop {
-                // It is painted already.
-            } else if let Some((art, dim)) = self.background_picture() {
-                let all = ctx.screen;
-                ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::hex(0x141419)));
-                if !self.art.custom_wallpaper(ctx, &self.jobs, &art, dim)
-                    && self.extra.graphics != Graphics::Off
-                {
-                    self.backdrop(ctx, g);
-                }
-            } else if css::apple_music() && !themes::is_own(&self.extra.theme) {
-                let all = ctx.screen;
-                if self.extra.apple_artwork_tint {
-                    let base = self.cover_color(self.audio.now_playing.as_ref().map(|t| (&t.art, t.color)));
-                    let (h, s, _) = base.to_hsv();
-                    let top = Color::from_hsv(h, (s * 0.58).clamp(0.16, 0.52), 0.25);
-                    let bottom = Color::from_hsv(h, (s * 0.54).clamp(0.12, 0.44), 0.12);
-                    let glow = Color::from_hsv(h, (s * 0.65).clamp(0.20, 0.60), 0.36).fade(0.24);
-                    ctx.background().gradient(all, 0., top, bottom, vec2(0.15, 1.));
-                    if self.extra.graphics != Graphics::Off {
-                        ctx.background().image(
-                            Rect::from_center_size(vec2(all.width() * 0.62, all.height() * 0.22), vec2(all.width() * 1.45, all.height() * 1.3)),
-                            0.,
-                            g,
-                            UV,
-                            glow,
-                        );
-                    }
-                } else {
-                    // Pure black backdrop when artwork tint is disabled
-                    ctx.background().gradient(all, 0., Color::hex(0x0d0d0f), Color::hex(0x000000), vec2(0.25, 1.));
-                }
-            } else if css::active().bg_bottom.is_some() && themes::is_own(&self.extra.theme) && self.extra.graphics == Graphics::Off {
-                let all = ctx.screen;
-                let theme = css::active();
-                ctx.background().gradient(all, 0., theme.bg_top.unwrap_or(Color::BLACK), theme.bg_bottom.unwrap_or(Color::BLACK), vec2(0.25, 1.));
-            } else if self.extra.graphics == Graphics::Off {
-                let all = ctx.screen;
-                ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::hex(0x141419)));
-            } else {
-                self.backdrop(ctx, g);
-            }
-            self.layout(ctx)
-        }
+        self.shell_variant(ctx, g, desktop);
         self.overlays(ctx, show_news);
         if let Some(input) = preview_input {
             ctx.input = input;
@@ -541,7 +486,7 @@ impl Desk {
         #[cfg(feature = "lab")]
         self.tuner(ctx);
     }
-    fn layout(&mut self, ctx: &mut Context) {
+    pub(crate) fn layout(&mut self, ctx: &mut Context) {
         let (t, s) = (self.look, ctx.screen);
         let gap = t.gap;
         self.v.library_typing = false;

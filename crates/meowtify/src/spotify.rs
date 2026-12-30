@@ -317,7 +317,7 @@ impl Desk {
         Color::from_hsv(hue, sat, value.clamp(0.25, 0.62))
     }
     /// Compact sticky title bar that fades in over the page as a profile scrolls.
-    fn profile_sticky(&mut self, ctx: &mut Context, main: Rect, shown: f32) {
+    pub(crate) fn profile_sticky(&mut self, ctx: &mut Context, main: Rect, shown: f32) {
         if shown < 0.5 {
             return;
         }
@@ -357,7 +357,7 @@ impl Desk {
         text(&mut ui, title, &name, 21.5, Weight::Bold, WHITE);
     }
     /// The panel under the page, tinted by the page down to where its songs begin.
-    fn page_panel(&mut self, ctx: &mut Context, a: Rect, shown: f32) {
+    pub(crate) fn page_panel(&mut self, ctx: &mut Context, a: Rect, shown: f32) {
         let page = self.pages.get(&self.route).cloned();
         let art = match page.as_deref() {
             Some(Page::List(p)) => Some(&p.art),
@@ -386,6 +386,21 @@ impl Desk {
         // In the background, which is below the page whichever of the two was drawn first.
         let radius = self.look.radius;
         let mut p = ctx.background();
+        if css::tidal() {
+            // Pure black canvas with subtle artwork-tinted glow behind the header (TIDAL desktop)
+            p.fill(a, 0., Color::hex(0x000000).fade(panel_alpha));
+            if head > 0. && kept > 0. {
+                let inside = p.add_mask(a, 0., false, Feather::default());
+                p.with_mask(inside, |p| {
+                    let b = sub(a, 0., -scrolled, a.width(), head + 120.);
+                    if b.intersects(&a) {
+                        let glow = tint.lerp(Color::BLACK, 0.42).fade(panel_alpha * 0.72);
+                        p.gradient(b, 0., glow, Color::BLACK.fade(panel_alpha), vec2(0., 1.));
+                    }
+                });
+            }
+            return;
+        }
         if self.extra.theme == "custom" {
             let theme = css::active();
             let top = theme.bg_top.unwrap_or(panel_color());
@@ -582,7 +597,7 @@ impl Desk {
         let shift = shift + self.offline_rail_badge(ui, a, 94. + shift);
         self.items(ui, Rect { min: vec2(a.left(), a.top() + 96. + shift), max: a.max }, true)
     }
-    fn lyrics_page(&mut self, ctx: &mut Context, a: Rect, song: &Track, shown: f32) {
+    pub(crate) fn lyrics_page(&mut self, ctx: &mut Context, a: Rect, song: &Track, shown: f32) {
         let color = self.cover_color(Some((&song.art, song.color)));
         region(ctx, "lyrics-page", a, |ui| {
             ui.opacity = shown;

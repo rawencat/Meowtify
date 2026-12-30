@@ -198,7 +198,15 @@ pub fn cards(ui: &mut Ui, a: Rect, choices: &[Choice], on: Option<Choice>) -> Op
                 tr("Ready-made looks, and those you make.")
             }
         };
-        text(ui, sub(b, 14., pic.height() + 20., w - 28., 24.), name, 16., Weight::Bold, WHITE);
+        match choice {
+            Choice::Layout(skin) => {
+                ui_variants::brand_mark(ui, sub(b, 14., pic.height() + 22., 20., 20.), skin);
+                text(ui, sub(b, 40., pic.height() + 20., w - 54., 24.), name, 16., Weight::Bold, WHITE);
+            }
+            Choice::Themes => {
+                text(ui, sub(b, 14., pic.height() + 20., w - 28., 24.), name, 16., Weight::Bold, WHITE);
+            }
+        }
         let l = clamp(ui, what, 12.5, Weight::Regular, w - 28., 2);
         ui.painter().text(vec2(b.left() + 14., pic.bottom() + 34.), &l, muted_color());
         if r.clicked() {

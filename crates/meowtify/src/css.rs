@@ -375,6 +375,11 @@ pub fn apple_music() -> bool {
     SKIN.get() == Skin::AppleMusic
 }
 
+/// Active skin enum value.
+pub fn active_skin() -> Skin {
+    SKIN.get()
+}
+
 /// Whether the blurred cover is behind the panels of the Meowtify layout.
 pub fn backdrop() -> bool {
     spotify() && active().parts.get(Part::Backdrop) > 0

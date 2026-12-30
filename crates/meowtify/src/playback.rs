@@ -986,7 +986,7 @@ impl Desk {
         }
     }
 
-    fn bar_buttons(&mut self, ui: &mut Ui, a: Rect, y: f32) {
+    pub(crate) fn bar_buttons(&mut self, ui: &mut Ui, a: Rect, y: f32) {
         let x = a.width() - 146.;
         for (slot, tool) in self.extra.bar_tools.0.into_iter().enumerate() {
             let b = sub(a, x + slot as f32 * 34., y, 34., 34.);

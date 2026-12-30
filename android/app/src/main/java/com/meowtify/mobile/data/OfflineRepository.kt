@@ -1274,6 +1274,32 @@ class OfflineRepository(private val context: Context) {
     fun setUiStyle(style: UiStyle) {
         _state.update { it.copy(uiStyle = style) }
         saveUiPrefs()
+        applyLauncherIcon(style)
+    }
+
+    private fun applyLauncherIcon(style: UiStyle) {
+        runCatching {
+            val pm = context.packageManager
+            val pkg = context.packageName
+            val basePkg = "com.meowtify.mobile"
+            val aliases = mapOf(
+                UiStyle.SPOTIFY to android.content.ComponentName(pkg, "$basePkg.IconSpotify"),
+                UiStyle.TIDAL to android.content.ComponentName(pkg, "$basePkg.IconTidal"),
+                UiStyle.APPLE_MUSIC to android.content.ComponentName(pkg, "$basePkg.IconApple")
+            )
+            aliases.forEach { (s, cn) ->
+                val stateFlag = if (s == style) {
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                } else {
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+                pm.setComponentEnabledSetting(
+                    cn,
+                    stateFlag,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+            }
+        }
     }
 
     private fun saveUiPrefs() {
