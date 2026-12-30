@@ -1037,6 +1037,9 @@ pub fn cover_radius(width: f32) -> f32 {
         // Meant for the covers of a shelf. Small ones get as much as fits their size.
         return radius * (width / 160.).clamp(0.25, 1.);
     }
+    if css::apple_music() {
+        return if width >= 150. { 10. } else if width >= 60. { 8. } else { 5. };
+    }
     if css::spotify() {
         return if width > 90. { 6. } else { 4. };
     }

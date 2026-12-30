@@ -202,8 +202,11 @@ pub fn track_matches_filter(t: &Track, query: &str) -> bool {
 
 impl Desk {
     pub fn page(&mut self, ui: &mut Ui, route: &Route, p: Option<&Page>) {
+        if css::apple_music() && self.apple_music_page(ui, route, p) {
+            return;
+        }
         let covers = matches!((route, p), (Route::Home(_) | Route::Extensions(_), _) | (_, Some(Page::Library(_) | Page::Search(..) | Page::Recent(_) | Page::Browse(_) | Page::User(_) | Page::Cards(_))));
-        let draw = |ui: &mut Ui| match (route, p) {
+        let mut draw = |ui: &mut Ui| match (route, p) {
             (Route::Settings, _) => self.settings(ui),
             (Route::Listening, _) => self.listening_page(ui),
             (Route::Discover, _) => self.discover_page(ui),
@@ -235,6 +238,9 @@ impl Desk {
         };
         if *route == Route::Settings {
             return ui.with_max_width(TEXT, draw);
+        }
+        if css::apple_music() {
+            return draw(ui);
         }
         let most = if covers { f32::MAX } else if matches!(p, Some(Page::Episode(_))) { TEXT } else { PAGE };
         // Narrower pages keep the left edge of the others, so titles do not jump.
@@ -1775,9 +1781,6 @@ impl Desk {
     // ----- home, recents, people -----
 
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
-        if css::apple_music() {
-            return self.apple_music_home(ui, route, p);
-        }
         let h = match p {
             Some(Page::Home(h)) => Some(h),
             _ => None,

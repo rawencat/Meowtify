@@ -266,7 +266,7 @@ impl Desk {
             ""
         }
     }
-    fn sorted(
+    pub(crate) fn sorted(
         &mut self,
         slot: usize,
         route: &Route,
