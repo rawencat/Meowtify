@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystify.mobile.data.ListeningStats
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 @Composable
@@ -39,12 +40,13 @@ fun ListeningStatsScreen(
     onBack: () -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
     BackHandler { onBack() }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MystifyColors.Background)
+            .background(env.screenBackground(MystifyColors.Background))
             .safeDrawingPadding(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -75,7 +77,7 @@ fun ListeningStatsScreen(
             }
         } else {
             itemsIndexed(stats.topTracks) { idx, (name, count) ->
-                Surface(color = MystifyColors.Surface, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = env.panelColor(MystifyColors.Surface), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${idx + 1}", color = accent, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(28.dp))
                         Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
@@ -102,7 +104,8 @@ fun ListeningStatsScreen(
 
 @Composable
 private fun StatCard(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    Surface(color = MystifyColors.Surface, shape = RoundedCornerShape(14.dp), modifier = modifier) {
+    val env = LocalUiEnv.current
+    Surface(color = env.panelColor(MystifyColors.Surface), shape = RoundedCornerShape(14.dp), modifier = modifier) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(value, color = accent, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(2.dp))

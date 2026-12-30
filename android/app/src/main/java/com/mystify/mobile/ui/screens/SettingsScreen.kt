@@ -1,12 +1,17 @@
 package com.mystify.mobile.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,12 +54,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,9 +76,12 @@ import com.mystify.mobile.data.MystifyNative
 import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.PageCache
 import com.mystify.mobile.data.UiStyle
+import com.mystify.mobile.ui.components.AccentColorPicker
 import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.components.UiStyleAppIcon
+import com.mystify.mobile.ui.components.liquidGlassCard
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.LocalUiStyle
 import com.mystify.mobile.ui.theme.LocalUiTokens
 import com.mystify.mobile.ui.theme.MystifyColors
@@ -101,7 +113,12 @@ fun SettingsScreen(
     onResetSpeedPitch: () -> Unit = {},
     onPickWallpaper: (Uri) -> Unit = {},
     onSetWallpaperDim: (Float) -> Unit = {},
+    onSetWallpaperBlur: (Float) -> Unit = {},
+    onSetWallpaperCardAlpha: (Float) -> Unit = {},
     onClearWallpaper: () -> Unit = {},
+    onSetCustomAccentArgb: (Long?) -> Unit = {},
+    onSetShowMystifyExtras: (Boolean) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     onToggleGridView: () -> Unit,
     onStartSpotifyLogin: () -> Unit,
     onLogoutSpotify: () -> Unit,
@@ -110,6 +127,7 @@ fun SettingsScreen(
     onClearAllDownloads: () -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
     val isApple = LocalUiStyle.current == UiStyle.APPLE_MUSIC
     val cfg = state.downloadConfig
     val eq = state.player.eq
@@ -117,11 +135,24 @@ fun SettingsScreen(
     val deviceId = remember { MystifyNative.deviceId().take(12) }
     var coverCacheMb by remember { mutableLongStateOf(0L) }
     var pageCacheKb by remember { mutableLongStateOf(0L) }
+    var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) onPickWallpaper(uri)
+    }
+
+    LaunchedEffect(state.customWallpaperPath) {
+        val rawPath = state.customWallpaperPath?.substringBefore("?")
+        previewBmp = if (rawPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    BitmapFactory.decodeFile(rawPath, opts)
+                }.getOrNull()
+            }
+        } else null
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -134,13 +165,7 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                when {
-                    state.customWallpaperPath != null -> Color.Transparent
-                    isApple -> Color.Black
-                    else -> MystifyColors.Background
-                }
-            )
+            .background(env.screenBackground(if (isApple) Color.Black else MystifyColors.Background))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -263,9 +288,33 @@ fun SettingsScreen(
                     }
                 }
 
+                Spacer(Modifier.height(14.dp))
+
+                // Pure 1:1 Replica vs Mystify Extras toggle
+                SettingsToggleRow(
+                    title = "Show Mystify & Download Labels",
+                    subtitle = if (state.showMystifyExtras) {
+                        "Showing download counts (e.g. 12 of 1800), Offline tab & badges"
+                    } else {
+                        "Pure 1:1 Mode active — looks identical to the selected app"
+                    },
+                    checked = state.showMystifyExtras,
+                    accent = accent,
+                    onChange = onSetShowMystifyExtras
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onOpenDownloads,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)
+                ) {
+                    Text("Open Downloads & Offline Manager (${state.downloadedTracksCount}/${state.totalTracksCount})")
+                }
+
                 Spacer(Modifier.height(16.dp))
 
-                // Custom Wallpaper Picker
+                // Custom Wallpaper Picker with Live Preview + Dim / Blur / Panel Opacity
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Image, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -273,7 +322,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (state.customWallpaperPath != null) "Wallpaper active across app" else "Pick an image from your gallery as background",
+                    text = if (state.customWallpaperPath != null) "Panels turn translucent automatically so your wallpaper shines through" else "Pick an image from your gallery as background",
                     color = MystifyColors.TextSecondary,
                     fontSize = 11.sp
                 )
@@ -294,48 +343,67 @@ fun SettingsScreen(
                     }
                 }
                 if (state.customWallpaperPath != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Darken", color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(56.dp))
-                        Slider(
-                            value = state.wallpaperDim,
-                            onValueChange = onSetWallpaperDim,
-                            valueRange = 0.15f..0.9f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = accent,
-                                activeTrackColor = accent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                            ),
-                            modifier = Modifier.weight(1f).height(26.dp)
-                        )
-                        Text("${(state.wallpaperDim * 100).toInt()}%", color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(36.dp))
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Text("Accent Theme", color = MystifyColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    AccentPreset.entries.forEach { preset ->
-                        val selected = state.accentPreset == preset
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSelectAccent(preset) },
-                            color = if (selected) preset.color else Color.White.copy(alpha = 0.08f)
-                        ) {
-                            Text(
-                                text = preset.label,
-                                color = if (selected) Color.Black else MystifyColors.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                maxLines = 1
+                    Spacer(Modifier.height(10.dp))
+                    // Live mini wallpaper preview with simulated glass panel
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        previewBmp?.let { bmp ->
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Wallpaper preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .let { m ->
+                                        if (state.wallpaperBlurDp > 0f && Build.VERSION.SDK_INT >= 31) {
+                                            m.blur(state.wallpaperBlurDp.dp)
+                                        } else m
+                                    }
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = state.wallpaperDim))
+                        )
+                        Surface(
+                            color = env.panelColor(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(accent))
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text("Sample glass card", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Dim ${(state.wallpaperDim * 100).toInt()}% • Blur ${state.wallpaperBlurDp.toInt()}dp • Panel ${(state.wallpaperCardAlpha * 100).toInt()}%", color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp)
+                                }
+                            }
+                        }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    WallpaperSliderRow("Dim", state.wallpaperDim, 0.05f..0.90f, "${(state.wallpaperDim * 100).toInt()}%", accent, onSetWallpaperDim)
+                    WallpaperSliderRow("Blur", state.wallpaperBlurDp, 0f..24f, "${state.wallpaperBlurDp.toInt()}dp", accent, onSetWallpaperBlur)
+                    WallpaperSliderRow("Panels", state.wallpaperCardAlpha, 0.16f..0.85f, "${(state.wallpaperCardAlpha * 100).toInt()}%", accent, onSetWallpaperCardAlpha)
                 }
+
+                Spacer(Modifier.height(16.dp))
+                AccentColorPicker(
+                    currentColor = accent,
+                    isCustom = state.customAccentArgb != null,
+                    onColorChanged = { onSetCustomAccentArgb(it) },
+                    onResetDefault = { onSetCustomAccentArgb(null) }
+                )
                 Spacer(Modifier.height(10.dp))
                 SettingsToggleRow(
                     title = "Library Grid View",
@@ -665,15 +733,58 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
+private fun WallpaperSliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    readout: String,
+    accent: Color,
+    onChange: (Float) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = MystifyColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(52.dp))
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+            ),
+            modifier = Modifier.weight(1f).height(26.dp)
+        )
+        Text(readout, color = MystifyColors.TextPrimary, fontSize = 11.sp, modifier = Modifier.width(42.dp))
+    }
+}
+
+@Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
+    val env = LocalUiEnv.current
     val isApple = LocalUiStyle.current == UiStyle.APPLE_MUSIC
-    Surface(
-        color = if (isApple) Color(0x991C1C1E) else MystifyColors.Surface,
-        shape = RoundedCornerShape(if (isApple) 16.dp else 12.dp),
-        border = if (isApple) BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) else null,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) { content() }
+    val shape = RoundedCornerShape(if (isApple) 16.dp else 12.dp)
+    if (isApple || env.hasWallpaper) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassCard(
+                    shape = shape,
+                    fillColor = env.panelColor(if (isApple) Color(0x881C1C22) else MystifyColors.Surface),
+                    highlightAlpha = if (isApple) 0.28f else 0.18f
+                )
+                .padding(14.dp)
+        ) {
+            Column { content() }
+        }
+    } else {
+        Surface(
+            color = env.panelColor(MystifyColors.Surface),
+            shape = shape,
+            border = env.panelBorder()?.let { BorderStroke(0.8.dp, it) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) { content() }
+        }
     }
 }
 

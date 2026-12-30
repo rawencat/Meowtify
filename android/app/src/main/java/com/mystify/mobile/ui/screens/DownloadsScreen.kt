@@ -58,6 +58,7 @@ import com.mystify.mobile.data.PlaylistCollection
 import com.mystify.mobile.ui.components.ArtworkBox
 import com.mystify.mobile.ui.components.iconForCollection
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 @Composable
@@ -73,6 +74,8 @@ fun DownloadsScreen(
     onRefreshLibrary: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
+    val cardBorder = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.8.dp, it) }
     val cfg = state.downloadConfig
     val isUnlimited = cfg.storageLimitMb == 0
     val storageRatio = if (isUnlimited) 0f else (state.usedStorageMb / cfg.storageLimitMb.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -81,13 +84,7 @@ fun DownloadsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                when {
-                    state.customWallpaperPath != null -> Color.Transparent
-                    com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC -> Color.Black
-                    else -> MystifyColors.Background
-                }
-            )
+            .background(env.screenBackground(MystifyColors.Background))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -167,7 +164,8 @@ fun DownloadsScreen(
             val auth = state.auth
             val deviceAuth = auth.deviceAuth
             Surface(
-                color = MystifyColors.Surface,
+                color = env.panelColor(MystifyColors.Surface),
+                border = cardBorder,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -260,7 +258,8 @@ fun DownloadsScreen(
         // Offline Mode toggle card
         item {
             Surface(
-                color = if (state.isOffline) MystifyColors.OfflineBannerBg else MystifyColors.Surface,
+                color = if (state.isOffline) MystifyColors.OfflineBannerBg else env.panelColor(MystifyColors.Surface),
+                border = cardBorder,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
@@ -310,7 +309,8 @@ fun DownloadsScreen(
         // Storage usage card
         item {
             Surface(
-                color = MystifyColors.Surface,
+                color = env.panelColor(MystifyColors.Surface),
+                border = cardBorder,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -385,7 +385,8 @@ fun DownloadsScreen(
         // Audio quality selector
         item {
             Surface(
-                color = MystifyColors.Surface,
+                color = env.panelColor(MystifyColors.Surface),
+                border = cardBorder,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -436,7 +437,8 @@ fun DownloadsScreen(
         // Download behavior toggles
         item {
             Surface(
-                color = MystifyColors.Surface,
+                color = env.panelColor(MystifyColors.Surface),
+                border = cardBorder,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -482,7 +484,8 @@ fun DownloadsScreen(
             val allDone = total > 0 && dl == total
 
             Surface(
-                color = MystifyColors.Surface,
+                color = env.panelColor(MystifyColors.Surface),
+                border = cardBorder,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()

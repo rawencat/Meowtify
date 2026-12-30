@@ -61,6 +61,7 @@ import com.mystify.mobile.ui.components.OfflineBanner
 import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.components.iconForCollection
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 /**
@@ -80,6 +81,8 @@ fun LibraryScreen(
     onOpenProfileDrawer: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
 
     val filtered = remember(state.collections, state.libraryFilter, state.librarySort, state.tracks) {
         state.collections.filter { col ->
@@ -102,13 +105,7 @@ fun LibraryScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                when {
-                    state.customWallpaperPath != null -> Color.Transparent
-                    com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC -> Color.Black
-                    else -> MystifyColors.Background
-                }
-            )
+            .background(env.screenBackground(MystifyColors.Background))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
             top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
@@ -120,7 +117,7 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MystifyColors.Background)
+                    .background(Color.Transparent)
                     .padding(top = 14.dp, bottom = 6.dp)
             ) {
                 Row(
@@ -143,11 +140,13 @@ fun LibraryScreen(
                             fontSize = 23.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "${state.downloadedTracksCount} of ${state.totalTracksCount} songs downloaded",
-                            color = if (state.isOffline) MystifyColors.OfflineBannerAccent else MystifyColors.TextSecondary,
-                            fontSize = 11.sp
-                        )
+                        if (showExtras) {
+                            Text(
+                                text = "${state.downloadedTracksCount} of ${state.totalTracksCount} songs downloaded",
+                                color = if (state.isOffline) MystifyColors.OfflineBannerAccent else MystifyColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                     if (state.isOffline) {
                         Icon(
@@ -188,7 +187,8 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .clickable { onSetFilter(filter) },
-                            color = if (selected) accent else MystifyColors.SurfaceElevated
+                            color = if (selected) accent else env.panelColor(MystifyColors.SurfaceElevated),
+                            border = if (selected) null else env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.6.dp, it) }
                         ) {
                             Text(
                                 text = filter.label,
@@ -302,6 +302,8 @@ private fun LibraryListRow(
     onClick: () -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || isOffline
     val allDownloaded = total > 0 && downloaded == total
     val progress = if (total > 0) downloaded.toFloat() / total.toFloat() else 0f
 
@@ -335,7 +337,7 @@ private fun LibraryListRow(
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    allDownloaded -> {
+                    showExtras && allDownloaded -> {
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
@@ -363,14 +365,18 @@ private fun LibraryListRow(
                     }
                 }
                 Text(
-                    text = "${collection.owner} • $downloaded of $total downloaded",
+                    text = if (showExtras) {
+                        "${collection.owner} • $downloaded of $total downloaded"
+                    } else {
+                        "${collection.kind.name.lowercase().replaceFirstChar { it.uppercase() }} • ${collection.owner}"
+                    },
                     color = if (grayed) MystifyColors.OfflineGraySubtext else MystifyColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (downloaded in 1 until total) {
+            if (showExtras && downloaded in 1 until total) {
                 Spacer(Modifier.height(5.dp))
                 LinearProgressIndicator(
                     progress = { progress },
@@ -383,8 +389,10 @@ private fun LibraryListRow(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
-        DownloadCountPill(downloaded = downloaded, total = total, isOffline = isOffline)
+        if (showExtras) {
+            Spacer(Modifier.width(8.dp))
+            DownloadCountPill(downloaded = downloaded, total = total, isOffline = isOffline)
+        }
     }
 }
 
@@ -398,6 +406,8 @@ private fun LibraryGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || isOffline
     Column(
         modifier = modifier
             .clickable { onClick() }
@@ -414,14 +424,16 @@ private fun LibraryGridCard(
                 artUrl = collection.artUrl,
                 modifier = Modifier.fillMaxWidth()
             )
-            DownloadCountPill(
-                downloaded = downloaded,
-                total = total,
-                isOffline = isOffline,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-            )
+            if (showExtras) {
+                DownloadCountPill(
+                    downloaded = downloaded,
+                    total = total,
+                    isOffline = isOffline,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -433,7 +445,7 @@ private fun LibraryGridCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "$downloaded of $total downloaded",
+            text = if (showExtras) "$downloaded of $total downloaded" else collection.owner,
             color = if (grayed) MystifyColors.OfflineGraySubtext else MystifyColors.TextSecondary,
             fontSize = 11.sp
         )

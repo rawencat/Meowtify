@@ -57,6 +57,7 @@ import com.mystify.mobile.ui.components.TrackRow
 import com.mystify.mobile.ui.components.TrackRowSkeleton
 import com.mystify.mobile.ui.components.iconForCollection
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 @Composable
@@ -73,6 +74,8 @@ fun PlaylistDetailScreen(
     onGoToDownloads: () -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
     val tracks = state.tracksFor(collection)
     val downloadedCount = tracks.count { it.downloaded || it.isLocal }
     val totalCount = tracks.size
@@ -84,17 +87,17 @@ fun PlaylistDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                if (state.customWallpaperPath != null) {
+                if (env.hasWallpaper) {
                     Brush.verticalGradient(
-                        colors = listOf(headerTint.copy(alpha = 0.42f), Color.Transparent),
-                        endY = 700f
+                        colors = listOf(headerTint.copy(alpha = 0.36f), Color.Transparent),
+                        endY = 680f
                     )
                 } else {
                     Brush.verticalGradient(
                         colors = listOf(
                             headerTint.copy(alpha = 0.55f),
-                            if (com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC) Color.Black else MystifyColors.Background,
-                            if (com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC) Color.Black else MystifyColors.Background
+                            MystifyColors.Background,
+                            MystifyColors.Background
                         ),
                         endY = 900f
                     )
@@ -156,46 +159,55 @@ fun PlaylistDetailScreen(
                 )
                 Spacer(Modifier.height(8.dp))
 
-                // Prominent "N of M songs downloaded" status bar
-                Surface(
-                    color = if (allDownloaded) accent.copy(alpha = 0.16f) else MystifyColors.SurfaceElevated,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (allDownloaded) Icons.Filled.CheckCircle else Icons.Filled.ArrowDownward,
-                                contentDescription = null,
-                                tint = if (allDownloaded) accent else MystifyColors.TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "$downloadedCount of $totalCount songs downloaded",
-                                color = if (allDownloaded) accent else MystifyColors.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (state.isOffline && downloadedCount < totalCount) {
-                                Text(
-                                    text = "${totalCount - downloadedCount} grayed out",
-                                    color = MystifyColors.OfflineBannerAccent,
-                                    fontSize = 11.sp
+                // Prominent "N of M songs downloaded" status bar (only when Mystify extras enabled or offline)
+                if (showExtras) {
+                    Surface(
+                        color = if (allDownloaded) accent.copy(alpha = 0.16f) else env.panelColor(MystifyColors.SurfaceElevated),
+                        border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.7.dp, it) },
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (allDownloaded) Icons.Filled.CheckCircle else Icons.Filled.ArrowDownward,
+                                    contentDescription = null,
+                                    tint = if (allDownloaded) accent else MystifyColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "$downloadedCount of $totalCount songs downloaded",
+                                    color = if (allDownloaded) accent else MystifyColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (state.isOffline && downloadedCount < totalCount) {
+                                    Text(
+                                        text = "${totalCount - downloadedCount} grayed out",
+                                        color = MystifyColors.OfflineBannerAccent,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { if (totalCount > 0) downloadedCount.toFloat() / totalCount else 0f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = if (allDownloaded) accent else if (state.isOffline) MystifyColors.OfflineBannerAccent else accent,
+                                trackColor = MystifyColors.SurfaceHighlight
+                            )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { if (totalCount > 0) downloadedCount.toFloat() / totalCount else 0f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = if (allDownloaded) accent else if (state.isOffline) MystifyColors.OfflineBannerAccent else accent,
-                            trackColor = MystifyColors.SurfaceHighlight
-                        )
                     }
+                } else {
+                    Text(
+                        text = "$totalCount songs",
+                        color = MystifyColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
                 }
 
                 if (activeHere != null) {

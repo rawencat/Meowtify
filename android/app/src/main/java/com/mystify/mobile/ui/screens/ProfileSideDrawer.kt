@@ -62,6 +62,7 @@ import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.ui.components.ArtworkBox
 import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 /**
@@ -76,10 +77,12 @@ fun ProfileSideDrawer(
     onOpenStats: () -> Unit,
     onOpenRecents: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
     onOpenLogin: () -> Unit,
     onSendChatMessage: (String, String) -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
     var activeChatId by remember { mutableStateOf<String?>(null) }
     val activeChat = activeChatId?.let { id -> state.chats.find { it.id == id } }
 
@@ -99,7 +102,7 @@ fun ProfileSideDrawer(
             }
     ) {
         Surface(
-            color = Color(0xFF1F1F1F),
+            color = env.panelColor(Color(0xFF1F1F1F)),
             modifier = Modifier
                 .fillMaxWidth(0.86f)
                 .fillMaxHeight()
@@ -182,7 +185,7 @@ fun ProfileSideDrawer(
                     item {
                         DrawerMenuItem(Icons.Filled.ShowChart, "Listening stats", onOpenStats)
                         DrawerMenuItem(Icons.Filled.History, "Recents", onOpenRecents)
-                        DrawerMenuItem(Icons.Filled.Campaign, "Your Updates") { onDismiss() }
+                        DrawerMenuItem(Icons.Filled.Campaign, "Downloads & Offline", onOpenDownloads)
                         DrawerMenuItem(Icons.Filled.Settings, "Settings and privacy", onOpenSettings)
                     }
 

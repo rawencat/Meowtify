@@ -56,6 +56,7 @@ import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.components.QuickPickGridSkeleton
 import com.mystify.mobile.ui.components.iconForCollection
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 import java.util.Calendar
 
@@ -70,12 +71,12 @@ fun HomeScreen(
     onOpenProfileDrawer: () -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
-    val isApple = com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC
-    val hasWallpaper = state.customWallpaperPath != null
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
     val recentFour = androidx.compose.runtime.remember(state.collections, state.recentCollectionUris) {
         state.recentFourCollections
     }
-    val greeting = if (isApple) "Home" else when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Good morning"
         in 12..17 -> "Good afternoon"
         else -> "Good evening"
@@ -85,10 +86,10 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                when {
-                    hasWallpaper -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                    isApple -> Brush.verticalGradient(listOf(Color(0xFF141418), Color.Black, Color.Black), endY = 600f)
-                    else -> Brush.verticalGradient(
+                if (env.hasWallpaper) {
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                } else {
+                    Brush.verticalGradient(
                         colors = listOf(accent.copy(alpha = 0.22f), MystifyColors.Background, MystifyColors.Background),
                         endY = 520f
                     )
@@ -121,33 +122,36 @@ fun HomeScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                // Quick offline mode toggle pill for instant testing/switching
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable { onToggleOfflineMode() },
-                    color = if (state.isOffline) MystifyColors.OfflineBannerBg else MystifyColors.SurfaceElevated
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                // Quick offline mode toggle pill shown when Mystify extras are enabled or offline
+                if (showExtras) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onToggleOfflineMode() },
+                        color = if (state.isOffline) MystifyColors.OfflineBannerBg else env.panelColor(MystifyColors.SurfaceElevated),
+                        border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.8.dp, it) }
                     ) {
-                        Icon(
-                            imageVector = if (state.isOffline) Icons.Filled.WifiOff else Icons.Filled.Wifi,
-                            contentDescription = "Toggle offline mode",
-                            tint = if (state.isOffline) MystifyColors.OfflineBannerAccent else accent,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (state.isOffline) "Offline" else "Online",
-                            color = if (state.isOffline) MystifyColors.OfflineBannerAccent else MystifyColors.TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.isOffline) Icons.Filled.WifiOff else Icons.Filled.Wifi,
+                                contentDescription = "Toggle offline mode",
+                                tint = if (state.isOffline) MystifyColors.OfflineBannerAccent else accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (state.isOffline) "Offline" else "Online",
+                                color = if (state.isOffline) MystifyColors.OfflineBannerAccent else MystifyColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(4.dp))
                 }
-                Spacer(Modifier.width(4.dp))
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
@@ -171,28 +175,31 @@ fun HomeScreen(
             }
         }
 
-        // Theme accent switcher chips
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 14.dp)
-            ) {
-                items(AccentPreset.entries) { preset ->
-                    val selected = state.accentPreset == preset
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onSelectAccent(preset) },
-                        color = if (selected) preset.color else MystifyColors.SurfaceElevated
-                    ) {
-                        Text(
-                            text = preset.label,
-                            color = if (selected) Color.Black else MystifyColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                        )
+        // Spotify 1:1 filter pills when in Pure mode (All / Music / Podcasts)
+        if (!showExtras) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("All", "Music", "Podcasts").forEachIndexed { idx, label ->
+                        val active = idx == 0
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (active) accent else env.panelColor(MystifyColors.SurfaceElevated),
+                            border = if (active) null else env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.7.dp, it) }
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) Color.Black else Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -236,63 +243,64 @@ fun HomeScreen(
             }
         }
 
-        // Offline storage summary card
-        item {
-            Spacer(Modifier.height(20.dp))
-            val isAppleCard = com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(if (isAppleCard) 16.dp else 12.dp))
-                    .clickable { onGoToDownloads() },
-                shape = RoundedCornerShape(if (isAppleCard) 16.dp else 12.dp),
-                border = if (isAppleCard) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)) else null,
-                color = if (isAppleCard) Color(0x991C1C1E) else MystifyColors.Surface
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        // Offline storage summary card (only when Mystify extras enabled or offline)
+        if (showExtras) {
+            item {
+                Spacer(Modifier.height(20.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onGoToDownloads() },
+                    shape = RoundedCornerShape(12.dp),
+                    border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.8.dp, it) },
+                    color = env.panelColor(MystifyColors.Surface)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.DownloadDone,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DownloadDone,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Downloads Ready",
+                                color = MystifyColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${state.downloadedTracksCount} of ${state.totalTracksCount} songs downloaded • ${"%.1f".format(state.usedStorageMb)} MB",
+                                color = MystifyColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
                         Text(
-                            text = "Downloads Ready",
-                            color = MystifyColors.TextPrimary,
-                            fontSize = 15.sp,
+                            text = "Configure",
+                            color = accent,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "${state.downloadedTracksCount} of ${state.totalTracksCount} songs downloaded • ${"%.1f".format(state.usedStorageMb)} MB",
-                            color = MystifyColors.TextSecondary,
-                            fontSize = 12.sp
-                        )
                     }
-                    Text(
-                        text = "Configure",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
         }
 
-        // Keep Home focused: show only the 4 recent playlists above (+ Downloads card).
+        // Keep Home focused: show only the 4 recent playlists above.
         item {
             Spacer(Modifier.height(22.dp))
             Text(
@@ -326,14 +334,16 @@ fun HomeScreen(
                                 icon = iconForCollection(col.kind, col.uri),
                                 artUrl = col.artUrl
                             )
-                            DownloadCountPill(
-                                downloaded = dl,
-                                total = total,
-                                isOffline = state.isOffline,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(8.dp)
-                            )
+                            if (showExtras) {
+                                DownloadCountPill(
+                                    downloaded = dl,
+                                    total = total,
+                                    isOffline = state.isOffline,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(8.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -368,16 +378,16 @@ private fun QuickPickCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isAppleCard = com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC
+    val env = LocalUiEnv.current
     Surface(
         modifier = modifier
             .height(58.dp)
-            .clip(RoundedCornerShape(if (isAppleCard) 12.dp else 6.dp))
+            .clip(RoundedCornerShape(6.dp))
             .clickable { onClick() }
             .alpha(if (grayed) 0.55f else 1f),
-        shape = RoundedCornerShape(if (isAppleCard) 12.dp else 6.dp),
-        border = if (isAppleCard) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) else null,
-        color = if (isAppleCard) Color(0x991C1C1E) else MystifyColors.SurfaceElevated
+        shape = RoundedCornerShape(6.dp),
+        border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.7.dp, it) },
+        color = env.panelColor(MystifyColors.SurfaceElevated)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ArtworkBox(

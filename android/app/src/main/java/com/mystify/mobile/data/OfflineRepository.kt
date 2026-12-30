@@ -44,7 +44,11 @@ data class MystifyUiState(
     val stats: ListeningStats = ListeningStats(),
     val lastPlaybackDismissed: Boolean = false,
     val customWallpaperPath: String? = null,
-    val wallpaperDim: Float = 0.52f,
+    val wallpaperDim: Float = 0.42f,
+    val wallpaperBlurDp: Float = 8f,
+    val wallpaperCardAlpha: Float = 0.42f,
+    val customAccentArgb: Long? = null,
+    val showMystifyExtras: Boolean = false,
     val connectDevices: List<ConnectDevice> = emptyList(),
     val isLoadingDevices: Boolean = false
 ) {
@@ -151,6 +155,10 @@ class OfflineRepository(private val context: Context) {
             stats = buildStatsSnapshot(),
             customWallpaperPath = wallpaperFile.takeIf { it.exists() }?.absolutePath,
             wallpaperDim = loadWallpaperDim(),
+            wallpaperBlurDp = loadWallpaperBlur(),
+            wallpaperCardAlpha = loadWallpaperCardAlpha(),
+            customAccentArgb = loadCustomAccentArgb(),
+            showMystifyExtras = loadShowMystifyExtras(),
             player = PlayerSnapshot(
                 currentTrackUri = savedLast?.first?.uri,
                 contextLabel = savedLast?.second ?: "Liked Songs",
@@ -1005,8 +1013,30 @@ class OfflineRepository(private val context: Context) {
     }
 
     fun setWallpaperDim(dim: Float) {
-        val d = dim.coerceIn(0.15f, 0.9f)
+        val d = dim.coerceIn(0.05f, 0.90f)
         _state.update { it.copy(wallpaperDim = d) }
+        saveUiPrefs()
+    }
+
+    fun setWallpaperBlur(blurDp: Float) {
+        val b = blurDp.coerceIn(0f, 24f)
+        _state.update { it.copy(wallpaperBlurDp = b) }
+        saveUiPrefs()
+    }
+
+    fun setWallpaperCardAlpha(alpha: Float) {
+        val a = alpha.coerceIn(0.16f, 0.85f)
+        _state.update { it.copy(wallpaperCardAlpha = a) }
+        saveUiPrefs()
+    }
+
+    fun setCustomAccentArgb(argb: Long?) {
+        _state.update { it.copy(customAccentArgb = argb) }
+        saveUiPrefs()
+    }
+
+    fun setShowMystifyExtras(show: Boolean) {
+        _state.update { it.copy(showMystifyExtras = show) }
         saveUiPrefs()
     }
 
@@ -1040,20 +1070,45 @@ class OfflineRepository(private val context: Context) {
         val s = _state.value
         scope.launch(Dispatchers.IO) {
             runCatching {
-                uiPrefsFile.writeText(
-                    JSONObject()
-                        .put("ui_style", s.uiStyle.name)
-                        .put("wallpaper_dim", s.wallpaperDim.toDouble())
-                        .toString()
-                )
+                val obj = JSONObject()
+                    .put("ui_style", s.uiStyle.name)
+                    .put("wallpaper_dim", s.wallpaperDim.toDouble())
+                    .put("wallpaper_blur", s.wallpaperBlurDp.toDouble())
+                    .put("wallpaper_card_alpha", s.wallpaperCardAlpha.toDouble())
+                    .put("show_mystify_extras", s.showMystifyExtras)
+                if (s.customAccentArgb != null) {
+                    obj.put("custom_accent_argb", s.customAccentArgb)
+                }
+                uiPrefsFile.writeText(obj.toString())
             }
         }
     }
 
     private fun loadWallpaperDim(): Float = runCatching {
-        if (!uiPrefsFile.exists()) return 0.52f
-        JSONObject(uiPrefsFile.readText()).optDouble("wallpaper_dim", 0.52).toFloat().coerceIn(0.15f, 0.9f)
-    }.getOrDefault(0.52f)
+        if (!uiPrefsFile.exists()) return 0.42f
+        JSONObject(uiPrefsFile.readText()).optDouble("wallpaper_dim", 0.42).toFloat().coerceIn(0.05f, 0.90f)
+    }.getOrDefault(0.42f)
+
+    private fun loadWallpaperBlur(): Float = runCatching {
+        if (!uiPrefsFile.exists()) return 8f
+        JSONObject(uiPrefsFile.readText()).optDouble("wallpaper_blur", 8.0).toFloat().coerceIn(0f, 24f)
+    }.getOrDefault(8f)
+
+    private fun loadWallpaperCardAlpha(): Float = runCatching {
+        if (!uiPrefsFile.exists()) return 0.42f
+        JSONObject(uiPrefsFile.readText()).optDouble("wallpaper_card_alpha", 0.42).toFloat().coerceIn(0.16f, 0.85f)
+    }.getOrDefault(0.42f)
+
+    private fun loadCustomAccentArgb(): Long? = runCatching {
+        if (!uiPrefsFile.exists()) return null
+        val o = JSONObject(uiPrefsFile.readText())
+        if (o.has("custom_accent_argb")) o.getLong("custom_accent_argb") else null
+    }.getOrNull()
+
+    private fun loadShowMystifyExtras(): Boolean = runCatching {
+        if (!uiPrefsFile.exists()) return false
+        JSONObject(uiPrefsFile.readText()).optBoolean("show_mystify_extras", false)
+    }.getOrDefault(false)
 
     fun setSleepTimerMinutes(minutes: Int) {
         if (minutes <= 0) {

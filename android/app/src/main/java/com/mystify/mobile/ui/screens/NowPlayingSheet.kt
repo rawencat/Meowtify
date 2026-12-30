@@ -2,9 +2,15 @@ package com.mystify.mobile.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,10 +109,18 @@ import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.RepeatMode as PlayerRepeatMode
 import com.mystify.mobile.data.Track
 import com.mystify.mobile.data.UiStyle
+import com.mystify.mobile.ui.components.AppleAirPlayIcon
+import com.mystify.mobile.ui.components.AppleLyricsBubbleIcon
+import com.mystify.mobile.ui.components.AppleQueueIcon
 import com.mystify.mobile.ui.components.ArtworkBox
+import com.mystify.mobile.ui.components.LiquidGlassAmbientBackground
 import com.mystify.mobile.ui.components.ProfileAvatar
+import com.mystify.mobile.ui.components.SpotifyDevicesIcon
 import com.mystify.mobile.ui.components.WordByWordLyricText
+import com.mystify.mobile.ui.components.liquidGlassCard
+import com.mystify.mobile.ui.components.springBounceClick
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.LocalUiStyle
 import com.mystify.mobile.ui.theme.MystifyColors
 
@@ -223,26 +237,19 @@ fun NowPlayingSheet(
             .pointerInput(Unit) { detectVerticalDragGestures { _, _ -> } }
             .background(
                 if (isAppleMusic) {
-                    // Rich multi-stop Apple Music radial mesh glow
-                    Brush.linearGradient(
-                        colors = listOf(
-                            topBg,
-                            midBg,
-                            Color(
-                                red = (topBg.red * 0.42f + 0.06f).coerceIn(0f, 1f),
-                                green = (topBg.green * 0.28f + 0.04f).coerceIn(0f, 1f),
-                                blue = (topBg.blue * 0.50f + 0.08f).coerceIn(0f, 1f)
-                            ),
-                            Color(0xFF0A0A0D)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(1080f, 2400f)
-                    )
+                    Brush.verticalGradient(colors = listOf(Color(0xFF0A090D), Color(0xFF0A090D)))
                 } else {
                     Brush.verticalGradient(colors = listOf(topBg, midBg, bottomBg))
                 }
             )
     ) {
+        if (isAppleMusic) {
+            LiquidGlassAmbientBackground(
+                primaryColor = topBg,
+                isPlaying = state.player.isPlaying,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         if (isTidal) {
             TidalNowPlayingPlayer(
                 state = state,
@@ -606,6 +613,8 @@ private fun SpotifyNormalPlayer(
     onUndoRemoveQueue: () -> Unit
 ) {
     val lyricsCardColor = Color(0xFF0B355B)
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
 
     Column(
         modifier = Modifier
@@ -626,7 +635,7 @@ private fun SpotifyNormalPlayer(
             }
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (state.isOffline) "Playing from Offline" else "Playing from Playlist", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-                Text(state.player.contextLabel.ifBlank { track.albumName.ifBlank { "Mystify" } }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.player.contextLabel.ifBlank { track.albumName.ifBlank { if (showExtras) "Mystify" else "Music" } }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onOpenMoreModal, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(22.dp))
@@ -634,20 +643,26 @@ private fun SpotifyNormalPlayer(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            when (subView) {
-                PlayerSubView.ART -> {
-                    ArtworkBox(
-                        colorStart = track.artColorStart,
-                        colorEnd = track.artColorEnd,
-                        size = 360.dp,
-                        cornerRadius = 8.dp,
-                        grayedOut = !state.canPlay(track),
-                        artUrl = track.artUrl,
-                        modifier = Modifier.fillMaxWidth(0.95f).aspectRatio(1f).shadow(14.dp, RoundedCornerShape(8.dp))
-                    )
+            AnimatedContent(
+                targetState = subView,
+                transitionSpec = { (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(tween(160)) },
+                label = "spotifySubView"
+            ) { view ->
+                when (view) {
+                    PlayerSubView.ART -> {
+                        ArtworkBox(
+                            colorStart = track.artColorStart,
+                            colorEnd = track.artColorEnd,
+                            size = 360.dp,
+                            cornerRadius = 8.dp,
+                            grayedOut = !state.canPlay(track),
+                            artUrl = track.artUrl,
+                            modifier = Modifier.fillMaxWidth(0.95f).aspectRatio(1f).shadow(14.dp, RoundedCornerShape(8.dp))
+                        )
+                    }
+                    PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, lyricsCardColor, false, onSeek)
+                    PlayerSubView.QUEUE -> QueuePanel(state, accent, false, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
                 }
-                PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, lyricsCardColor, false, onSeek)
-                PlayerSubView.QUEUE -> QueuePanel(state, accent, false, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
             }
         }
 
@@ -707,7 +722,7 @@ private fun SpotifyNormalPlayer(
 
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCycleEq, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Filled.DevicesOther, contentDescription = "EQ", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                SpotifyDevicesIcon(tint = Color.White.copy(alpha = 0.88f), size = 21.dp)
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onShare, modifier = Modifier.size(34.dp)) {
@@ -802,91 +817,119 @@ private fun AppleMusic2026Player(
                 .clickable { onDismiss() }
         )
 
-        if (subView == PlayerSubView.ART) {
-            Spacer(Modifier.weight(0.4f))
-            // Signature Apple Music floating rounded square art with bouncy pause scale
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .scale(artworkScale)
-                    .shadow(32.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                    .clip(RoundedCornerShape(14.dp))
-            ) {
-                ArtworkBox(
-                    colorStart = track.artColorStart,
-                    colorEnd = track.artColorEnd,
-                    size = 400.dp,
-                    cornerRadius = 14.dp,
-                    grayedOut = !state.canPlay(track),
-                    artUrl = track.artUrl,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(Modifier.weight(0.8f))
+        // Clean Apple Music 2026 animated swap between Artwork, Lyrics & Queue
+        AnimatedContent(
+            targetState = subView,
+            transitionSpec = { (fadeIn(tween(260)) + scaleIn(initialScale = 0.94f)) togetherWith fadeOut(tween(180)) },
+            label = "appleSubView",
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) { view ->
+            if (view == PlayerSubView.ART) {
+                Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.weight(0.4f))
+                    // Signature Apple Music floating rounded square art with bouncy pause scale
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .scale(artworkScale)
+                            .shadow(32.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        ArtworkBox(
+                            colorStart = track.artColorStart,
+                            colorEnd = track.artColorEnd,
+                            size = 400.dp,
+                            cornerRadius = 14.dp,
+                            grayedOut = !state.canPlay(track),
+                            artUrl = track.artUrl,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.weight(0.8f))
 
-            // Clean left-aligned Title + Artist & frosted Star / More circles
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(1.dp))
-                    Text(track.artistNames, color = Color.White.copy(alpha = 0.65f), fontSize = 17.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .clickable { onToggleLike() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(if (track.liked) Icons.Filled.Star else Icons.Outlined.StarOutline, contentDescription = "Favourite", tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .clickable { onOpenMoreModal() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.MoreHoriz, contentDescription = "More options", tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        } else {
-            // Compact mini header matching Apple Music 2026 Lyrics / Queue view (Images 3 & 4)
-            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkBox(colorStart = track.artColorStart, colorEnd = track.artColorEnd, size = 48.dp, cornerRadius = 8.dp, artUrl = track.artUrl)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artistNames, color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable { onToggleLike() }, contentAlignment = Alignment.Center) {
-                    Icon(if (track.liked) Icons.Filled.Star else Icons.Outlined.StarOutline, null, tint = Color.White, modifier = Modifier.size(17.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                if (subView == PlayerSubView.LYRICS) {
-                    Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable { onToggleTranslations() }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Translate, null, tint = if (showTranslations) Color.White else Color.White.copy(alpha = 0.45f), modifier = Modifier.size(17.dp))
+                    // Clean left-aligned Title + Artist & frosted Star / More circles
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(track.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(1.dp))
+                            Text(track.artistNames, color = Color.White.copy(alpha = 0.65f), fontSize = 17.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .liquidGlassCard(CircleShape, fillColor = Color.White.copy(alpha = 0.14f), highlightAlpha = 0.28f)
+                                .springBounceClick { onToggleLike() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(if (track.liked) Icons.Filled.Star else Icons.Outlined.StarOutline, contentDescription = "Favourite", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .liquidGlassCard(CircleShape, fillColor = Color.White.copy(alpha = 0.14f), highlightAlpha = 0.28f)
+                                .springBounceClick { onOpenMoreModal() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.MoreHoriz, contentDescription = "More options", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
                     }
-                } else {
-                    Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable { onOpenMoreModal() }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.height(14.dp))
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Compact mini header matching Apple Music 2026 Lyrics / Queue view (Images 3 & 4)
+                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ArtworkBox(colorStart = track.artColorStart, colorEnd = track.artColorEnd, size = 48.dp, cornerRadius = 8.dp, artUrl = track.artUrl)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(track.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artistNames, color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .liquidGlassCard(CircleShape, fillColor = Color.White.copy(alpha = 0.14f), highlightAlpha = 0.28f)
+                                .springBounceClick { onToggleLike() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(if (track.liked) Icons.Filled.Star else Icons.Outlined.StarOutline, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (view == PlayerSubView.LYRICS) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .liquidGlassCard(CircleShape, fillColor = Color.White.copy(alpha = 0.14f), highlightAlpha = 0.28f)
+                                    .springBounceClick { onToggleTranslations() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Translate, null, tint = if (showTranslations) Color.White else Color.White.copy(alpha = 0.45f), modifier = Modifier.size(17.dp))
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .liquidGlassCard(CircleShape, fillColor = Color.White.copy(alpha = 0.14f), highlightAlpha = 0.28f)
+                                    .springBounceClick { onOpenMoreModal() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            }
+                        }
                     }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (view) {
+                            PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, showTranslations, Color.Transparent, true, onSeek)
+                            PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
+                            else -> {}
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (subView) {
-                    PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, showTranslations, Color.Transparent, true, onSeek)
-                    PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
-                    else -> {}
-                }
-            }
-            Spacer(Modifier.height(10.dp))
         }
 
         // Sleek Apple Music thumb-less progress bar
@@ -916,15 +959,15 @@ private fun AppleMusic2026Player(
 
         Spacer(Modifier.height(18.dp))
 
-        // Bold Apple Music centered transport controls
+        // Bold Apple Music centered transport controls with spring press bounce
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPrev, modifier = Modifier.size(60.dp)) {
+            Box(modifier = Modifier.size(60.dp).clip(CircleShape).springBounceClick { onPrev() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.FastRewind, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(44.dp))
             }
-            IconButton(onClick = onTogglePlay, modifier = Modifier.size(72.dp)) {
+            Box(modifier = Modifier.size(72.dp).clip(CircleShape).springBounceClick { onTogglePlay() }, contentAlignment = Alignment.Center) {
                 Icon(if (state.player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(56.dp))
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(60.dp)) {
+            Box(modifier = Modifier.size(60.dp).clip(CircleShape).springBounceClick { onNext() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.FastForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(44.dp))
             }
         }
@@ -950,25 +993,57 @@ private fun AppleMusic2026Player(
 
         Spacer(Modifier.height(18.dp))
 
-        // Bottom 3-icon Apple Music capsule (Lyrics | EQ/Output | Queue)
-        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).background(if (subView == PlayerSubView.LYRICS) Color.White.copy(alpha = 0.26f) else Color.Transparent).clickable { onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS) },
-                contentAlignment = Alignment.Center
+        // Bottom 3-icon Apple Music Liquid Glass capsule (Lyrics | AirPlay/Devices | Queue)
+        Box(
+            modifier = Modifier
+                .padding(bottom = 12.dp)
+                .liquidGlassCard(
+                    shape = RoundedCornerShape(28.dp),
+                    fillColor = Color(0x401C1C22),
+                    highlightAlpha = 0.30f
+                )
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.FormatQuote, contentDescription = "Lyrics", tint = if (subView == PlayerSubView.LYRICS) Color.White else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
-            }
-            Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable { onCycleEq() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.DevicesOther, contentDescription = "EQ", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
-            }
-            Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).background(if (subView == PlayerSubView.QUEUE) Color.White.copy(alpha = 0.26f) else Color.Transparent).clickable { onSetSubView(if (subView == PlayerSubView.QUEUE) PlayerSubView.ART else PlayerSubView.QUEUE) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue", tint = if (subView == PlayerSubView.QUEUE) Color.White else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (subView == PlayerSubView.LYRICS) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                        .springBounceClick { onSetSubView(if (subView == PlayerSubView.LYRICS) PlayerSubView.ART else PlayerSubView.LYRICS) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AppleLyricsBubbleIcon(
+                        selected = subView == PlayerSubView.LYRICS,
+                        tint = if (subView == PlayerSubView.LYRICS) Color.White else Color.White.copy(alpha = 0.78f),
+                        size = 22.dp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .springBounceClick { onCycleEq() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AppleAirPlayIcon(tint = Color.White.copy(alpha = 0.82f), size = 22.dp)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (subView == PlayerSubView.QUEUE) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                        .springBounceClick { onSetSubView(if (subView == PlayerSubView.QUEUE) PlayerSubView.ART else PlayerSubView.QUEUE) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AppleQueueIcon(
+                        tint = if (subView == PlayerSubView.QUEUE) Color.White else Color.White.copy(alpha = 0.78f),
+                        size = 22.dp
+                    )
+                }
             }
         }
     }
@@ -1034,20 +1109,26 @@ private fun TidalNowPlayingPlayer(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            when (subView) {
-                PlayerSubView.ART -> {
-                    ArtworkBox(
-                        colorStart = track.artColorStart,
-                        colorEnd = track.artColorEnd,
-                        size = 380.dp,
-                        cornerRadius = 6.dp,
-                        grayedOut = !state.canPlay(track),
-                        artUrl = track.artUrl,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).shadow(20.dp, RoundedCornerShape(6.dp))
-                    )
+            AnimatedContent(
+                targetState = subView,
+                transitionSpec = { (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(tween(160)) },
+                label = "tidalSubView"
+            ) { view ->
+                when (view) {
+                    PlayerSubView.ART -> {
+                        ArtworkBox(
+                            colorStart = track.artColorStart,
+                            colorEnd = track.artColorEnd,
+                            size = 380.dp,
+                            cornerRadius = 6.dp,
+                            grayedOut = !state.canPlay(track),
+                            artUrl = track.artUrl,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).shadow(20.dp, RoundedCornerShape(6.dp))
+                        )
+                    }
+                    PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, Color.Black.copy(alpha = 0.25f), true, onSeek)
+                    PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
                 }
-                PlayerSubView.LYRICS -> FullLyricsPanel(track, state.player.positionMs, activeLyricIndex, true, Color.Black.copy(alpha = 0.25f), true, onSeek)
-                PlayerSubView.QUEUE -> QueuePanel(state, accent, true, onPlayTrack, onRemoveFromQueue, onUndoRemoveQueue)
             }
         }
 
@@ -1204,7 +1285,7 @@ private fun TidalCircleBtn(icon: ImageVector, active: Boolean, onClick: () -> Un
             .size(40.dp)
             .clip(CircleShape)
             .background(if (active) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.14f))
-            .clickable { onClick() },
+            .springBounceClick { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))

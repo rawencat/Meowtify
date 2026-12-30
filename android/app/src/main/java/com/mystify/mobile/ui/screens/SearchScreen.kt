@@ -46,6 +46,7 @@ import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.Track
 import com.mystify.mobile.ui.components.OfflineBanner
 import com.mystify.mobile.ui.components.TrackRow
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 private data class BrowseCategory(val title: String, val c1: Long, val c2: Long, val query: String)
@@ -59,6 +60,8 @@ fun SearchScreen(
     onGoToDownloads: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
 
     val categories = remember {
         listOf(
@@ -87,13 +90,7 @@ fun SearchScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                when {
-                    state.customWallpaperPath != null -> Color.Transparent
-                    com.mystify.mobile.ui.theme.LocalUiStyle.current == com.mystify.mobile.data.UiStyle.APPLE_MUSIC -> Color.Black
-                    else -> MystifyColors.Background
-                }
-            )
+            .background(env.screenBackground(MystifyColors.Background))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
             top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
@@ -112,7 +109,7 @@ fun SearchScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Songs, artists, or 'downloaded'") },
+                    placeholder = { Text(if (showExtras) "Songs, artists, or 'downloaded'" else "What do you want to listen to?") },
                     leadingIcon = {
                         Icon(Icons.Filled.Search, contentDescription = null, tint = Color.Black)
                     },

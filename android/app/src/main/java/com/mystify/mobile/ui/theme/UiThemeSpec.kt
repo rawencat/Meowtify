@@ -143,3 +143,30 @@ object UiThemeManager {
 }
 
 val LocalUiTokens = staticCompositionLocalOf { UiThemeManager.Spotify }
+
+@Immutable
+data class UiEnvironment(
+    val tokens: UiDesignTokens = UiThemeManager.Spotify,
+    val hasWallpaper: Boolean = false,
+    val wallpaperCardAlpha: Float = 0.42f,
+    val showMystifyExtras: Boolean = false
+) {
+    /** Returns a translucent glass card background whenever wallpaper or Apple Music Liquid Glass is active. */
+    fun panelColor(defaultSolid: Color = tokens.surface): Color = when {
+        hasWallpaper -> Color(0xFF141418).copy(alpha = wallpaperCardAlpha.coerceIn(0.18f, 0.85f))
+        tokens.style == UiStyle.APPLE_MUSIC -> Color(0xFF1C1C22).copy(alpha = 0.62f)
+        else -> defaultSolid
+    }
+
+    /** Screen root background — ALWAYS transparent when a custom wallpaper is set. */
+    fun screenBackground(defaultSolid: Color = tokens.background): Color =
+        if (hasWallpaper) Color.Transparent else defaultSolid
+
+    /** Subtle specular border for glass surfaces & wallpaper contrast. */
+    fun panelBorder(): Color? = when {
+        hasWallpaper -> Color.White.copy(alpha = 0.16f)
+        else -> tokens.cardBorder
+    }
+}
+
+val LocalUiEnv = staticCompositionLocalOf { UiEnvironment() }

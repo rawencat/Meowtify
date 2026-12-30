@@ -73,6 +73,7 @@ import com.mystify.mobile.ui.components.ArtworkBox
 import com.mystify.mobile.ui.components.QuickPickGridSkeleton
 import com.mystify.mobile.ui.components.TrackRowSkeleton
 import com.mystify.mobile.ui.components.iconForCollection
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.LocalUiTokens
 
 /**
@@ -86,8 +87,9 @@ fun TidalHomeScreen(
     onOpenProfileDrawer: () -> Unit
 ) {
     val tokens = LocalUiTokens.current
+    val env = LocalUiEnv.current
     var selectedChip by remember { mutableStateOf("For you") }
-    val bg = if (state.customWallpaperPath != null) Color.Transparent else Color.Black
+    val bg = env.screenBackground(Color.Black)
 
     LazyColumn(
         modifier = Modifier
@@ -155,7 +157,8 @@ fun TidalHomeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             pair.forEach { col ->
                                 Surface(
-                                    color = if (state.customWallpaperPath != null) Color(0x99161618) else tokens.surface,
+                                    color = env.panelColor(tokens.surface),
+                                    border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.6.dp, it) },
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier.weight(1f).height(52.dp).clickable { onOpenCollection(col) }
                                 ) {
@@ -219,7 +222,8 @@ fun TidalSearchScreen(
     onToggleLike: (Track) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val bg = if (state.customWallpaperPath != null) Color.Transparent else Color.Black
+    val env = LocalUiEnv.current
+    val bg = env.screenBackground(Color.Black)
 
     val results = remember(query, state.tracks) {
         val q = query.trim().lowercase()
@@ -293,16 +297,22 @@ fun TidalSearchScreen(
 
 @Composable
 private fun TidalChipShelf(title: String, chips: List<String>, onClickChip: (String) -> Unit) {
+    val env = LocalUiEnv.current
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            Surface(color = Color(0xFF1F1F24), shape = RoundedCornerShape(14.dp)) {
+            Surface(color = env.panelColor(Color(0xFF1F1F24)), shape = RoundedCornerShape(14.dp)) {
                 Text("VIEW AS LIST", color = Color(0xFFB5B5BC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(chips) { label ->
-                Surface(color = Color(0xFF28282E), shape = RoundedCornerShape(10.dp), modifier = Modifier.clickable { onClickChip(label) }) {
+                Surface(
+                    color = env.panelColor(Color(0xFF28282E)),
+                    border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.6.dp, it) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.clickable { onClickChip(label) }
+                ) {
                     Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp))
                 }
             }
@@ -334,6 +344,8 @@ fun TidalPlaylistDetailScreen(
     onToggleLike: (Track) -> Unit
 ) {
     val tokens = LocalUiTokens.current
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
     val tracks = state.tracksFor(collection)
     val dlCount = tracks.count { it.downloaded || it.isLocal }
     val allDone = tracks.isNotEmpty() && dlCount == tracks.size
@@ -342,7 +354,10 @@ fun TidalPlaylistDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(colors = listOf(tint.copy(alpha = 0.48f), Color.Black, Color.Black), endY = 920f))
+            .background(
+                if (env.hasWallpaper) Brush.verticalGradient(colors = listOf(tint.copy(alpha = 0.36f), Color.Transparent), endY = 650f)
+                else Brush.verticalGradient(colors = listOf(tint.copy(alpha = 0.48f), Color.Black, Color.Black), endY = 920f)
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(
             top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
@@ -360,7 +375,11 @@ fun TidalPlaylistDetailScreen(
                 Spacer(Modifier.height(14.dp))
                 Text(collection.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
-                Text("${collection.owner} • $dlCount of ${tracks.size} downloaded", color = Color(0xFFB5B5BC), fontSize = 12.sp)
+                Text(
+                    text = if (showExtras) "${collection.owner} • $dlCount of ${tracks.size} downloaded" else "Album by ${collection.owner}",
+                    color = Color(0xFFB5B5BC),
+                    fontSize = 12.sp
+                )
                 Spacer(Modifier.height(6.dp))
                 Surface(color = tokens.qualityBadgeBg, shape = RoundedCornerShape(4.dp)) {
                     Text("HIGH", color = tokens.qualityBadgeFg, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
@@ -443,5 +462,76 @@ private fun TidalActionIcon(icon: ImageVector, label: String, tint: Color = Colo
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
         Spacer(Modifier.height(4.dp))
         Text(label, color = Color(0xFFB5B5BC), fontSize = 11.sp)
+    }
+}
+
+/**
+ * 1:1 TIDAL Collection / Library screen matching Screenshot 1 (Albums / Playlists list rows).
+ */
+@Composable
+fun TidalLibraryScreen(
+    state: MystifyUiState,
+    onOpenCollection: (PlaylistCollection) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenProfileDrawer: () -> Unit
+) {
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || state.isOffline
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(env.screenBackground(Color.Black))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(
+            top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding(),
+            bottom = 148.dp + WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+        )
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Collection",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.weight(1f).clickable { onOpenProfileDrawer() }
+                )
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        items(state.collections, key = { it.uri }) { col ->
+            val dl = state.downloadedCountFor(col)
+            val total = state.totalCountFor(col)
+            val grayed = state.isOffline && dl == 0
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenCollection(col) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                    .alpha(if (grayed) 0.45f else 1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ArtworkBox(col.artColorStart, col.artColorEnd, 58.dp, 4.dp, grayedOut = grayed, icon = iconForCollection(col.kind, col.uri), artUrl = col.artUrl)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(col.title, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(col.owner, color = Color(0xFFB5B5BC), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = if (showExtras) "$dl of $total downloaded" else col.kind.name.lowercase().replaceFirstChar { it.uppercase() },
+                        color = Color(0xFF7D7D85),
+                        fontSize = 11.sp
+                    )
+                }
+                IconButton(onClick = { onOpenCollection(col) }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Color(0xFF8C8C94), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
     }
 }

@@ -92,6 +92,7 @@ import com.mystify.mobile.data.UiStyle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.LocalUiStyle
 import com.mystify.mobile.ui.theme.LocalUiTokens
 import com.mystify.mobile.ui.theme.MystifyColors
@@ -398,6 +399,8 @@ fun TrackRow(
     onToggleLike: () -> Unit
 ) {
     val accent = LocalAccentColor.current
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || isOffline
     val isAvailable = !isOffline || track.downloaded || track.isLocal
     val isGrayed = !isAvailable
 
@@ -424,7 +427,7 @@ fun TrackRow(
                 colorStart = track.artColorStart,
                 colorEnd = track.artColorEnd,
                 size = 48.dp,
-                cornerRadius = 4.dp,
+                cornerRadius = env.tokens.artRadius,
                 grayedOut = isGrayed,
                 artUrl = track.artUrl
             )
@@ -432,18 +435,24 @@ fun TrackRow(
         }
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                color = titleColor,
-                fontSize = 15.sp,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isCurrent) {
+                    AnimatedEqualizerBars(color = accent, isPlaying = true, size = 13.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = track.title,
+                    color = titleColor,
+                    fontSize = 15.sp,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    track.downloaded || track.isLocal -> {
+                    showExtras && (track.downloaded || track.isLocal) -> {
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
@@ -473,8 +482,10 @@ fun TrackRow(
                 Text(
                     text = if (isGrayed) {
                         "${track.artistNames} • Not downloaded"
-                    } else {
+                    } else if (showExtras) {
                         "${track.artistNames} • ${track.durationFormatted()}"
+                    } else {
+                        track.artistNames
                     },
                     color = subtitleColor,
                     fontSize = 12.sp,
@@ -484,7 +495,7 @@ fun TrackRow(
             }
         }
 
-        if (!track.isLocal) {
+        if (showExtras && !track.isLocal) {
             IconButton(
                 onClick = onToggleDownload,
                 modifier = Modifier.size(36.dp)
@@ -535,38 +546,49 @@ fun MiniPlayerBar(
 ) {
     val accent = LocalAccentColor.current
     val tokens = LocalUiTokens.current
+    val env = LocalUiEnv.current
     val isGlass = tokens.style == UiStyle.APPLE_MUSIC
     val isTidal = tokens.style == UiStyle.TIDAL
     val tintBg = when {
+        isGlass -> env.panelColor(Color(0xB8222228))
+        env.hasWallpaper -> env.panelColor(Color(track.artColorEnd).copy(alpha = 0.72f))
         isTidal -> Color(0xFF0A0A0C)
-        isGlass -> Color(0xCC242428)
         else -> Color(track.artColorEnd).copy(alpha = 0.95f)
     }
     val unavailable = isOffline && !track.downloaded && !track.isLocal
     var offsetX by remember { mutableFloatStateOf(0f) }
+    val shape = RoundedCornerShape(tokens.miniPlayerRadius)
+
+    val containerModifier = modifier
+        .fillMaxWidth()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        .offset { IntOffset(offsetX.roundToInt(), 0) }
+        .alpha((1f - (abs(offsetX) / 500f)).coerceIn(0.2f, 1f))
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    if (abs(offsetX) > 220f) onDismiss()
+                    offsetX = 0f
+                },
+                onDragCancel = { offsetX = 0f }
+            ) { _, dragAmount -> offsetX += dragAmount }
+        }
+        .padding(horizontal = if (isGlass) 22.dp else if (isTidal) 0.dp else 8.dp, vertical = if (isTidal) 0.dp else 4.dp)
+        .let { m ->
+            if (isGlass) {
+                m.liquidGlassCard(shape = shape, fillColor = if (unavailable) MystifyColors.SurfaceElevated.copy(alpha = 0.7f) else tintBg, highlightAlpha = 0.30f)
+                    .springBounceClick { onOpenNowPlaying() }
+            } else {
+                m.clip(shape).clickable { onOpenNowPlaying() }
+            }
+        }
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .offset { IntOffset(offsetX.roundToInt(), 0) }
-            .alpha((1f - (abs(offsetX) / 500f)).coerceIn(0.2f, 1f))
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (abs(offsetX) > 220f) onDismiss()
-                        offsetX = 0f
-                    },
-                    onDragCancel = { offsetX = 0f }
-                ) { _, dragAmount -> offsetX += dragAmount }
-            }
-            .padding(horizontal = if (isGlass) 22.dp else if (isTidal) 0.dp else 8.dp, vertical = if (isTidal) 0.dp else 4.dp)
-            .clip(RoundedCornerShape(tokens.miniPlayerRadius))
-            .clickable { onOpenNowPlaying() },
-        shape = RoundedCornerShape(tokens.miniPlayerRadius),
-        border = if (isGlass) BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)) else null,
-        color = if (unavailable) MystifyColors.SurfaceElevated else tintBg,
-        tonalElevation = if (isGlass) 10.dp else 4.dp
+        modifier = containerModifier,
+        shape = shape,
+        border = if (!isGlass && env.hasWallpaper) BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)) else null,
+        color = if (isGlass) Color.Transparent else if (unavailable) MystifyColors.SurfaceElevated else tintBg,
+        tonalElevation = if (isGlass) 0.dp else 4.dp
     ) {
         Column {
             Row(
@@ -667,43 +689,51 @@ fun BottomNavBar(
 ) {
     val accent = LocalAccentColor.current
     val tokens = LocalUiTokens.current
+    val env = LocalUiEnv.current
+    val showExtras = env.showMystifyExtras || isOffline
     val isApple = tokens.isFloatingNav
 
     if (tokens.isTidalNav) {
         // 1:1 TIDAL pure black 4-icon bottom nav bar with dark rounded active pill (imgs 1-5)
+        val tidalTabs = listOf(AppTab.HOME, AppTab.DOWNLOADS, AppTab.SEARCH, AppTab.LIBRARY)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.Black)
+                .background(if (env.hasWallpaper) Color.Black.copy(alpha = (env.wallpaperCardAlpha + 0.25f).coerceAtMost(0.92f)) else Color.Black)
                 .navigationBarsPadding()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppTab.entries.forEach { tab ->
+            tidalTabs.forEach { tab ->
                 val selected = tab == selectedTab
-                val icon = when (tab) {
-                    AppTab.HOME -> Icons.Outlined.Home
-                    AppTab.DOWNLOADS -> Icons.Outlined.Download
-                    AppTab.SEARCH -> Icons.Outlined.Search
-                    AppTab.LIBRARY -> Icons.Outlined.LibraryMusic
-                }
+                val tint = if (selected) Color.White else tokens.navInactiveFg
                 Box(
                     modifier = Modifier
                         .width(68.dp)
                         .height(38.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (selected) tokens.navActivePill else Color.Transparent)
-                        .clickable { onSelect(tab) },
+                        .springBounceClick { onSelect(tab) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) Color.White else tokens.navInactiveFg,
-                        modifier = Modifier.size(23.dp)
-                    )
+                    when (tab) {
+                        AppTab.HOME -> TidalHomeIcon(tint = tint, size = 23.dp)
+                        AppTab.DOWNLOADS -> TidalBellIcon(tint = tint, size = 22.dp)
+                        AppTab.SEARCH -> SpotifySearchIcon(selected = selected, tint = tint, size = 22.dp)
+                        AppTab.LIBRARY -> TidalCollectionIcon(tint = tint, size = 22.dp)
+                    }
+                    if (tab == AppTab.DOWNLOADS && hasActiveDownload) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 16.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                    }
                 }
             }
         }
@@ -711,7 +741,12 @@ fun BottomNavBar(
     }
 
     if (isApple) {
-        // Apple Music iOS 26 floating Liquid Glass tab pill (Image 5)
+        // Apple Music iOS 26 floating Liquid Glass tab pill with specular rim & bounce click
+        val appleTabs = if (showExtras) {
+            listOf(AppTab.HOME, AppTab.LIBRARY, AppTab.SEARCH, AppTab.DOWNLOADS)
+        } else {
+            listOf(AppTab.HOME, AppTab.LIBRARY, AppTab.SEARCH)
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -720,12 +755,14 @@ fun BottomNavBar(
                 .padding(horizontal = 22.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
-                color = Color(0xCC1E1E22),
-                shape = RoundedCornerShape(32.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                tonalElevation = 10.dp,
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassCard(
+                        shape = RoundedCornerShape(32.dp),
+                        fillColor = if (env.hasWallpaper) env.panelColor(Color(0xC01E1E24)) else Color(0xC61E1E24),
+                        highlightAlpha = 0.34f
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -734,37 +771,40 @@ fun BottomNavBar(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AppTab.entries.forEach { tab ->
+                    appleTabs.forEach { tab ->
                         val selected = tab == selectedTab
-                        val icon = when (tab) {
-                            AppTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                            AppTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
-                            AppTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-                            AppTab.DOWNLOADS -> if (selected) Icons.Filled.DownloadDone else Icons.Outlined.Download
-                        }
+                        val tint = if (selected) accent else Color.White.copy(alpha = 0.78f)
                         val shortLabel = when (tab) {
                             AppTab.LIBRARY -> "Library"
                             else -> tab.label
                         }
                         Column(
                             modifier = Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(24.dp))
                                 .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                                .clickable { onSelect(tab) }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .springBounceClick { onSelect(tab) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = shortLabel,
-                                tint = if (selected) accent else Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(22.dp)
-                            )
+                            when (tab) {
+                                AppTab.HOME -> AppleHomeIcon(selected = selected, tint = tint, size = 22.dp)
+                                AppTab.LIBRARY -> AppleLibraryIcon(selected = selected, tint = tint, size = 22.dp)
+                                AppTab.SEARCH -> SpotifySearchIcon(selected = selected, tint = tint, size = 21.dp)
+                                AppTab.DOWNLOADS -> Icon(
+                                    imageVector = if (selected) Icons.Filled.DownloadDone else Icons.Outlined.Download,
+                                    contentDescription = shortLabel,
+                                    tint = tint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(1.dp))
                             Text(
                                 text = shortLabel,
-                                color = if (selected) accent else Color.White.copy(alpha = 0.72f),
+                                color = tint,
                                 fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1
                             )
                         }
                     }
@@ -774,35 +814,40 @@ fun BottomNavBar(
         return
     }
 
+    // 1:1 Spotify bottom nav bar (3 native tabs in Pure mode, 4 tabs when extras/offline enabled)
+    val spotifyTabs = if (showExtras) {
+        listOf(AppTab.HOME, AppTab.SEARCH, AppTab.LIBRARY, AppTab.DOWNLOADS)
+    } else {
+        listOf(AppTab.HOME, AppTab.SEARCH, AppTab.LIBRARY)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MystifyColors.Background.copy(alpha = 0.94f),
-                        MystifyColors.BackgroundDeep
+                if (env.hasWallpaper) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF0A0A0A).copy(alpha = 0.45f),
+                            Color(0xFF0A0A0A).copy(alpha = 0.85f)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MystifyColors.Background.copy(alpha = 0.94f),
+                            MystifyColors.BackgroundDeep
+                        )
+                    )
+                }
             )
             .navigationBarsPadding()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(top = 6.dp, bottom = 10.dp),
+            .padding(top = 8.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppTab.entries.forEach { tab ->
+        spotifyTabs.forEach { tab ->
             val selected = tab == selectedTab
-            val icon = when (tab) {
-                AppTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                AppTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
-                AppTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-                AppTab.DOWNLOADS -> when {
-                    hasActiveDownload -> Icons.Filled.Download
-                    selected -> Icons.Filled.DownloadDone
-                    else -> Icons.Outlined.Download
-                }
-            }
             val color = when {
                 selected -> Color.White
                 tab == AppTab.DOWNLOADS && isOffline -> MystifyColors.OfflineBannerAccent
@@ -811,18 +856,28 @@ fun BottomNavBar(
 
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onSelect(tab) }
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = color,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    when (tab) {
+                        AppTab.HOME -> SpotifyHomeIcon(selected = selected, tint = color, size = 24.dp)
+                        AppTab.SEARCH -> SpotifySearchIcon(selected = selected, tint = color, size = 24.dp)
+                        AppTab.LIBRARY -> SpotifyLibraryIcon(selected = selected, tint = color, size = 24.dp)
+                        AppTab.DOWNLOADS -> Icon(
+                            imageVector = when {
+                                hasActiveDownload -> Icons.Filled.Download
+                                selected -> Icons.Filled.DownloadDone
+                                else -> Icons.Outlined.Download
+                            },
+                            contentDescription = tab.label,
+                            tint = color,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                     if (tab == AppTab.DOWNLOADS && hasActiveDownload) {
                         Box(
                             modifier = Modifier
@@ -833,12 +888,13 @@ fun BottomNavBar(
                         )
                     }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
-                    text = tab.label,
+                    text = if (tab == AppTab.LIBRARY) "Your Library" else tab.label,
                     color = color,
                     fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
                 )
             }
         }
