@@ -73,12 +73,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -205,9 +205,10 @@ fun InstrumentalDots(
 }
 
 /**
- * Ultra-smooth 60/120fps lyric line with real-time frame interpolation ONLY on the active line.
- * Uses zero-overhead dual-pass clipRect (no offscreen render layer or DstIn readback) so lyrics
- * stay silky smooth even on mid-range phones.
+ * Smooth 60/120fps lyric line with real-time frame interpolation ONLY on the active line.
+ * Single-line synced lyrics use native Skia soft-feathered horizontal [Brush.linearGradient]
+ * (zero offscreen layer, zero hard clipRect cut). Multi-line wrapped lyrics sweep word-by-word
+ * left-to-right across each line in sequence.
  */
 @Composable
 fun WordByWordLyricText(
@@ -221,12 +222,13 @@ fun WordByWordLyricText(
     maxLines: Int = Int.MAX_VALUE,
     isPlaying: Boolean = true,
     enableLongNoteFx: Boolean = false,
+    inactiveColor: Color = if (isPast) Color.White.copy(alpha = 0.64f) else Color.White.copy(alpha = 0.46f),
     modifier: Modifier = Modifier
 ) {
     if (!isActive) {
         Text(
             text = line.text,
-            color = if (isPast) Color.White.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.30f),
+            color = inactiveColor,
             fontSize = fontSize,
             fontWeight = fontWeight,
             lineHeight = fontSize * 1.24f,
@@ -272,6 +274,8 @@ fun WordByWordLyricText(
         }
     } else Modifier
 
+    val dimWhite = Color.White.copy(alpha = 0.42f)
+
     if (line.syllables.isNotEmpty()) {
         val utf8 = remember(line.text) { line.text.toByteArray(Charsets.UTF_8) }
         val styled = buildAnnotatedString {
@@ -283,8 +287,8 @@ fun WordByWordLyricText(
                 val sylFrac = ((smoothPosMs - syl.startMs).toFloat() / (sylEnd - syl.startMs).toFloat()).coerceIn(0f, 1f)
                 val alpha = when {
                     smoothPosMs >= sylEnd -> 1.0f
-                    smoothPosMs >= syl.startMs -> 0.34f + 0.66f * sylFrac
-                    else -> 0.30f
+                    smoothPosMs >= syl.startMs -> 0.42f + 0.58f * sylFrac
+                    else -> 0.42f
                 }
                 withStyle(SpanStyle(color = Color.White.copy(alpha = alpha))) {
                     append(chunk)
@@ -301,31 +305,77 @@ fun WordByWordLyricText(
             modifier = modifier.then(fxModifier)
         )
     } else {
-        // Zero-offscreen dual-pass hardware clipRect sweep (pure GPU clip, 10x faster than DstIn!)
-        Box(modifier = modifier.then(fxModifier)) {
+        var measuredWidth by remember(line.text, fontSize) { mutableFloatStateOf(0f) }
+        var lineCount by remember(line.text, fontSize) { mutableIntStateOf(1) }
+
+        if (lineCount > 1) {
+            // Sequential word-by-word soft fade across wrapped lines so line 1 fills before line 2
+            val wordTokens = remember(line.text) {
+                val tokens = Regex("""\S+\s*""").findAll(line.text).map { it.value }.toList()
+                if (tokens.isEmpty()) listOf(line.text) else tokens
+            }
+            val totalChars = remember(wordTokens) { wordTokens.sumOf { it.trim().length.coerceAtLeast(1) }.toFloat() }
+            val styled = buildAnnotatedString {
+                var acc = 0f
+                wordTokens.forEach { token ->
+                    val wLen = token.trim().length.coerceAtLeast(1).toFloat()
+                    val wStart = acc / totalChars
+                    val wEnd = (acc + wLen) / totalChars
+                    val wSpan = (wEnd - wStart).coerceAtLeast(0.02f)
+                    val wFrac = ((lineProgress - wStart) / wSpan).coerceIn(0f, 1f)
+                    val alpha = 0.42f + 0.58f * wFrac
+                    withStyle(SpanStyle(color = Color.White.copy(alpha = alpha))) {
+                        append(token)
+                    }
+                    acc += wLen
+                }
+            }
             Text(
-                text = line.text,
-                color = Color.White.copy(alpha = 0.30f),
-                fontSize = fontSize,
-                fontWeight = fontWeight,
-                lineHeight = fontSize * 1.24f,
-                maxLines = maxLines,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = line.text,
-                color = Color.White,
+                text = styled,
                 fontSize = fontSize,
                 fontWeight = fontWeight,
                 lineHeight = fontSize * 1.24f,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.drawWithContent {
-                    val right = (size.width * lineProgress).coerceIn(0f, size.width)
-                    clipRect(left = 0f, top = 0f, right = right, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
+                onTextLayout = { res ->
+                    if (res.lineCount != lineCount) lineCount = res.lineCount
+                    val w = res.size.width.toFloat()
+                    if (abs(w - measuredWidth) > 2f) measuredWidth = w
+                },
+                modifier = modifier.then(fxModifier)
+            )
+        } else {
+            // Native Skia single-pass soft-feathered horizontal gradient sweep
+            val w = if (measuredWidth > 24f) measuredWidth else 600f
+            val lead = -0.22f + 1.44f * lineProgress
+            val s0 = (lead - 0.14f).coerceIn(0f, 1f)
+            val s1 = (lead + 0.14f).coerceIn(0f, 1f)
+            val style = when {
+                s0 >= 1f -> TextStyle(color = Color.White, fontSize = fontSize, fontWeight = fontWeight, lineHeight = fontSize * 1.24f)
+                s1 <= 0f -> TextStyle(color = dimWhite, fontSize = fontSize, fontWeight = fontWeight, lineHeight = fontSize * 1.24f)
+                else -> {
+                    val brush = Brush.linearGradient(
+                        0f to Color.White,
+                        s0 to Color.White,
+                        s1 to dimWhite,
+                        1f to dimWhite,
+                        start = Offset.Zero,
+                        end = Offset(w, 0f)
+                    )
+                    TextStyle(brush = brush, fontSize = fontSize, fontWeight = fontWeight, lineHeight = fontSize * 1.24f)
                 }
+            }
+            Text(
+                text = line.text,
+                style = style,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { res ->
+                    if (res.lineCount != lineCount) lineCount = res.lineCount
+                    val nw = res.size.width.toFloat()
+                    if (abs(nw - measuredWidth) > 2f) measuredWidth = nw
+                },
+                modifier = modifier.then(fxModifier)
             )
         }
     }

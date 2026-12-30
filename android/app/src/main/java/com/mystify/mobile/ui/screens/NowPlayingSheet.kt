@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -104,6 +106,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystify.mobile.data.ConnectDevice
@@ -834,13 +837,16 @@ private fun SpotifyNormalPlayer(
             }
         }
 
-        Slider(
+        ThinScrubBar(
             value = displayPosMs.toFloat().coerceIn(0f, durMs.toFloat()),
+            valueRange = 0f..durMs.toFloat(),
             onValueChange = onSeekDrag,
             onValueChangeFinished = onSeekFinish,
-            valueRange = 0f..durMs.toFloat(),
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.25f)),
-            modifier = Modifier.fillMaxWidth().height(24.dp)
+            activeTrackColor = Color.White,
+            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+            trackHeight = 3.5.dp,
+            thumbSize = 11.dp,
+            modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatMs(displayPosMs), color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp)
@@ -923,7 +929,73 @@ private fun SpotifyNormalPlayer(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun ThinScrubBar(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit = {},
+    activeTrackColor: Color = Color.White,
+    inactiveTrackColor: Color = Color.White.copy(alpha = 0.25f),
+    trackHeight: Dp = 3.5.dp,
+    thumbSize: Dp = 0.dp,
+    modifier: Modifier = Modifier
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-4f)
+    val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val touchHeight = if (thumbSize > 0.dp) maxOf(24.dp, thumbSize + 12.dp) else 22.dp
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(touchHeight)
+            .pointerInput(valueRange) {
+                detectTapGestures { offset ->
+                    val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + ratio * span)
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(valueRange) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { onValueChangeFinished() },
+                    onDragCancel = { onValueChangeFinished() }
+                ) { change, _ ->
+                    change.consume()
+                    val ratio = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + ratio * span)
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .clip(RoundedCornerShape(trackHeight / 2))
+                .background(inactiveTrackColor)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(frac)
+                .height(trackHeight)
+                .clip(RoundedCornerShape(trackHeight / 2))
+                .background(activeTrackColor)
+        )
+        if (thumbSize > 0.dp) {
+            val thumbOffsetX = (maxWidth - thumbSize) * frac
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffsetX)
+                    .size(thumbSize)
+                    .shadow(2.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(activeTrackColor)
+            )
+        }
     }
 }
 
@@ -1105,17 +1177,16 @@ private fun AppleMusic2026Player(
         }
 
         // Sleek Apple Music thumb-less progress bar
-        Slider(
+        ThinScrubBar(
             value = displayPosMs.toFloat().coerceIn(0f, durMs.toFloat()),
+            valueRange = 0f..durMs.toFloat(),
             onValueChange = onSeekDrag,
             onValueChangeFinished = onSeekFinish,
-            valueRange = 0f..durMs.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = Color.Transparent,
-                activeTrackColor = Color.White.copy(alpha = 0.85f),
-                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-            ),
-            modifier = Modifier.fillMaxWidth().height(16.dp)
+            activeTrackColor = Color.White.copy(alpha = 0.88f),
+            inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+            trackHeight = 5.dp,
+            thumbSize = 0.dp,
+            modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatMs(displayPosMs), color = Color.White.copy(alpha = 0.55f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
@@ -1155,16 +1226,15 @@ private fun AppleMusic2026Player(
         // Minimal Apple Music speaker volume slider
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
-            Slider(
+            ThinScrubBar(
                 value = state.player.volume,
-                onValueChange = onSetVolume,
                 valueRange = 0f..1f,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.Transparent,
-                    activeTrackColor = Color.White.copy(alpha = 0.8f),
-                    inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-                ),
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).height(16.dp)
+                onValueChange = onSetVolume,
+                activeTrackColor = Color.White.copy(alpha = 0.85f),
+                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                trackHeight = 5.dp,
+                thumbSize = 0.dp,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
             )
             Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
         }
@@ -1607,13 +1677,14 @@ private fun FullLyricsPanel(
 
                     // Skip expensive RenderEffect blur while finger/fling scrolling to lock 60/120fps!
                     val blurDp = if (enableDepthBlur && !isScrolling && Build.VERSION.SDK_INT >= 31 && !isActive && distance >= 2) {
-                        if (distance == 2) 1.3.dp else 2.2.dp
+                        if (distance == 2) 0.7.dp else 1.3.dp
                     } else 0.dp
 
                     val targetAlpha = when {
                         isActive -> 1f
-                        distance == 1 -> if (isPast) 0.58f else 0.42f
-                        else -> if (isPast) 0.42f else 0.24f
+                        distance == 1 -> if (isPast) 0.74f else 0.64f
+                        distance == 2 -> if (isPast) 0.58f else 0.50f
+                        else -> if (isPast) 0.48f else 0.40f
                     }
 
                     Column(
@@ -1638,7 +1709,9 @@ private fun FullLyricsPanel(
                             isPlaying = isPlaying,
                             fontSize = if (isGlass) 31.sp else 26.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            enableLongNoteFx = enableLongNoteFx
+                            enableLongNoteFx = enableLongNoteFx,
+                            // Prevent double-alpha multiplication with Column's targetAlpha!
+                            inactiveColor = Color.White
                         )
                         if (isInstrumentalGap) {
                             InstrumentalDots(color = Color.White.copy(alpha = 0.85f))
