@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -63,15 +64,16 @@ fun SearchScreen(
     val env = LocalUiEnv.current
     val showExtras = env.showMystifyExtras || state.isOffline
 
-    val categories = remember {
-        listOf(
-            BrowseCategory("Night Drive", 0xFF1DB954, 0xFF0E4D2E, "night"),
-            BrowseCategory("Lo-Fi & Focus", 0xFF00B4D8, 0xFF023E8A, "lofi"),
-            BrowseCategory("Synthwave", 0xFF9B5DE5, 0xFF3C096C, "synth"),
-            BrowseCategory("After Hours", 0xFFFF6B6B, 0xFF591C21, "kairo"),
-            BrowseCategory("Local Vault", 0xFF6C757D, 0xFF212529, "local"),
-            BrowseCategory("Downloaded", 0xFF48C6A9, 0xFF164A41, "downloaded")
-        )
+    val categories = remember(showExtras) {
+        buildList {
+            add(BrowseCategory("Night Drive", 0xFF1DB954, 0xFF0E4D2E, "night"))
+            add(BrowseCategory("Lo-Fi & Focus", 0xFF00B4D8, 0xFF023E8A, "lofi"))
+            add(BrowseCategory("Synthwave", 0xFF9B5DE5, 0xFF3C096C, "synth"))
+            add(BrowseCategory("After Hours", 0xFFFF6B6B, 0xFF591C21, "kairo"))
+            add(BrowseCategory("Local Vault", 0xFF6C757D, 0xFF212529, "local"))
+            if (showExtras) add(BrowseCategory("Downloaded", 0xFF48C6A9, 0xFF164A41, "downloaded"))
+            else add(BrowseCategory("Pop", 0xFFE91429, 0xFF581018, "a"))
+        }
     }
 
     val results = remember(query, state.tracks) {
@@ -174,7 +176,14 @@ fun SearchScreen(
                                         .weight(1f)
                                         .height(92.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Brush.linearGradient(listOf(Color(cat.c1), Color(cat.c2))))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(
+                                                    Color(cat.c1).copy(alpha = if (env.hasWallpaper) 0.72f else 1f),
+                                                    Color(cat.c2).copy(alpha = if (env.hasWallpaper) 0.72f else 1f)
+                                                )
+                                            )
+                                        )
                                         .clickable { query = cat.query }
                                         .padding(12.dp)
                                 ) {
@@ -184,6 +193,15 @@ fun SearchScreen(
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.align(Alignment.TopStart)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .rotate(22f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.White.copy(alpha = 0.22f))
+                                            .height(48.dp)
+                                            .fillMaxWidth(0.38f)
                                     )
                                 }
                             }
@@ -205,6 +223,7 @@ fun SearchScreen(
                     track = track,
                     isCurrent = state.player.currentTrackUri == track.uri,
                     isOffline = state.isOffline,
+                    isPlaying = state.player.isPlaying,
                     onPlay = { onPlayTrack(track) },
                     onToggleDownload = { onToggleDownload(track) },
                     onToggleLike = { onToggleLike(track) }

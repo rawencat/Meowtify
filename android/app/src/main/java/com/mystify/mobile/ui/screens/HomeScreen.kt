@@ -36,6 +36,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,8 +77,14 @@ fun HomeScreen(
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
     val showExtras = env.showMystifyExtras || state.isOffline
-    val recentFour = androidx.compose.runtime.remember(state.collections, state.recentCollectionUris) {
-        state.recentFourCollections
+    var homePill by remember { mutableStateOf("All") }
+    val recentFour = remember(state.collections, state.recentCollectionUris, homePill) {
+        val base = when (homePill) {
+            "Playlists" -> state.collections.filter { it.kind == com.mystify.mobile.data.CollectionKind.PLAYLIST }
+            "Albums" -> state.collections.filter { it.kind == com.mystify.mobile.data.CollectionKind.ALBUM }
+            else -> state.recentFourCollections
+        }
+        base.take(4).ifEmpty { state.recentFourCollections }
     }
     val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 5..11 -> "Good morning"
@@ -175,7 +185,7 @@ fun HomeScreen(
             }
         }
 
-        // Spotify 1:1 filter pills when in Pure mode (All / Music / Podcasts)
+        // Spotify 1:1 interactive filter pills when in Pure mode
         if (!showExtras) {
             item {
                 Row(
@@ -185,12 +195,13 @@ fun HomeScreen(
                         .padding(bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("All", "Music", "Podcasts").forEachIndexed { idx, label ->
-                        val active = idx == 0
+                    listOf("All", "Playlists", "Albums").forEach { label ->
+                        val active = homePill == label
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (active) accent else env.panelColor(MystifyColors.SurfaceElevated),
-                            border = if (active) null else env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.7.dp, it) }
+                            border = if (active) null else env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.7.dp, it) },
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { homePill = label }
                         ) {
                             Text(
                                 text = label,

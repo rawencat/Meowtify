@@ -1,5 +1,6 @@
 package com.mystify.mobile.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -37,19 +40,23 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,18 +68,23 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mystify.mobile.data.CollectionKind
 import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.PlaylistCollection
 import com.mystify.mobile.data.Track
 import com.mystify.mobile.ui.components.ArtworkBox
+import com.mystify.mobile.ui.components.OfflineBanner
 import com.mystify.mobile.ui.components.QuickPickGridSkeleton
+import com.mystify.mobile.ui.components.TidalHexSettingsIcon
 import com.mystify.mobile.ui.components.TrackRowSkeleton
 import com.mystify.mobile.ui.components.iconForCollection
+import com.mystify.mobile.ui.components.springBounceClick
 import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.LocalUiTokens
 
@@ -84,12 +96,20 @@ fun TidalHomeScreen(
     state: MystifyUiState,
     onOpenCollection: (PlaylistCollection) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenProfileDrawer: () -> Unit
+    onOpenProfileDrawer: () -> Unit,
+    onOpenLibrary: () -> Unit = {}
 ) {
     val tokens = LocalUiTokens.current
     val env = LocalUiEnv.current
     var selectedChip by remember { mutableStateOf("For you") }
     val bg = env.screenBackground(Color.Black)
+    val filteredCols = remember(state.collections, selectedChip) {
+        when (selectedChip) {
+            "Staff Picks" -> state.collections.filter { it.kind == CollectionKind.ALBUM }.ifEmpty { state.collections }
+            "Uploads" -> state.collections.filter { it.kind == CollectionKind.PLAYLIST }.ifEmpty { state.collections }
+            else -> state.collections
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -114,7 +134,7 @@ fun TidalHomeScreen(
                     modifier = Modifier.weight(1f).clickable { onOpenProfileDrawer() }
                 )
                 IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(23.dp))
+                    TidalHexSettingsIcon(tint = Color.White, size = 23.dp)
                 }
             }
         }
@@ -145,7 +165,7 @@ fun TidalHomeScreen(
         }
 
         item {
-            val quickPicks = state.collections.take(6)
+            val quickPicks = filteredCols.take(6)
             if (quickPicks.isEmpty() && state.isLoadingLibrary) {
                 QuickPickGridSkeleton()
             } else {
@@ -183,10 +203,15 @@ fun TidalHomeScreen(
         item {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Albums you'll enjoy", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("View all", color = Color(0xFF9A9AA2), fontSize = 12.sp)
+                Text(
+                    "View all",
+                    color = Color(0xFF9A9AA2),
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable { onOpenLibrary() }.padding(vertical = 4.dp, horizontal = 4.dp)
+                )
             }
         }
-        val enjoy = state.collections.take(4)
+        val enjoy = filteredCols.take(4)
         items(enjoy.chunked(2)) { pair ->
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { col ->
@@ -249,6 +274,13 @@ fun TidalSearchScreen(
                 onValueChange = { query = it },
                 placeholder = { Text("Search", color = Color(0xFF6A6A72)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Color.Black) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Color.Black)
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(4.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -298,22 +330,48 @@ fun TidalSearchScreen(
 @Composable
 private fun TidalChipShelf(title: String, chips: List<String>, onClickChip: (String) -> Unit) {
     val env = LocalUiEnv.current
+    var asList by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            Surface(color = env.panelColor(Color(0xFF1F1F24)), shape = RoundedCornerShape(14.dp)) {
-                Text("VIEW AS LIST", color = Color(0xFFB5B5BC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            Surface(
+                color = env.panelColor(Color(0xFF1F1F24)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.clickable { asList = !asList }
+            ) {
+                Text(
+                    if (asList) "VIEW AS GRID" else "VIEW AS LIST",
+                    color = Color(0xFFB5B5BC),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
             }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(chips) { label ->
-                Surface(
-                    color = env.panelColor(Color(0xFF28282E)),
-                    border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.6.dp, it) },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.clickable { onClickChip(label) }
-                ) {
-                    Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp))
+        if (asList) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                chips.forEach { label ->
+                    Surface(
+                        color = env.panelColor(Color(0xFF28282E)),
+                        border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.6.dp, it) },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onClickChip(label) }
+                    ) {
+                        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                    }
+                }
+            }
+        } else {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(chips) { label ->
+                    Surface(
+                        color = env.panelColor(Color(0xFF28282E)),
+                        border = env.panelBorder()?.let { androidx.compose.foundation.BorderStroke(0.6.dp, it) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.clickable { onClickChip(label) }
+                    ) {
+                        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp))
+                    }
                 }
             }
         }
@@ -332,6 +390,7 @@ private fun TidalBrowseRow(icon: ImageVector, label: String, onClick: () -> Unit
 /**
  * 1:1 TIDAL Album/Playlist Detail screen matching Screenshots 2 & 5.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TidalPlaylistDetailScreen(
     collection: PlaylistCollection,
@@ -345,11 +404,21 @@ fun TidalPlaylistDetailScreen(
 ) {
     val tokens = LocalUiTokens.current
     val env = LocalUiEnv.current
+    val context = LocalContext.current
     val showExtras = env.showMystifyExtras || state.isOffline
     val tracks = state.tracksFor(collection)
     val dlCount = tracks.count { it.downloaded || it.isLocal }
     val allDone = tracks.isNotEmpty() && dlCount == tracks.size
+    val allLiked = tracks.isNotEmpty() && tracks.all { it.liked }
     val tint = Color(collection.artColorStart)
+    var showCreditsModal by remember { mutableStateOf(false) }
+    val shareCollection: () -> Unit = {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "${collection.title} — ${collection.owner}")
+        }
+        runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -368,7 +437,7 @@ fun TidalPlaylistDetailScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
-                    IconButton(onClick = {}) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Color.White) }
+                    IconButton(onClick = { showCreditsModal = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Color.White) }
                 }
 
                 ArtworkBox(collection.artColorStart, collection.artColorEnd, 186.dp, 6.dp, icon = iconForCollection(collection.kind, collection.uri), artUrl = collection.artUrl)
@@ -405,10 +474,14 @@ fun TidalPlaylistDetailScreen(
 
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TidalActionIcon(Icons.Filled.FavoriteBorder, "Add") {}
-                    TidalActionIcon(Icons.Filled.Info, "Credits") {}
+                    TidalActionIcon(
+                        if (allLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        "Add",
+                        tint = if (allLiked) tokens.qualityBadgeFg else Color.White
+                    ) { tracks.firstOrNull()?.let { onToggleLike(it) } }
+                    TidalActionIcon(Icons.Filled.Info, "Credits") { showCreditsModal = true }
                     TidalActionIcon(if (allDone) Icons.Filled.CheckCircle else Icons.Filled.ArrowDownward, "Download", tint = if (allDone) tokens.qualityBadgeFg else Color.White) { onToggleCollectionDownload() }
-                    TidalActionIcon(Icons.Filled.Share, "Share") {}
+                    TidalActionIcon(Icons.Filled.Share, "Share") { shareCollection() }
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -444,7 +517,7 @@ fun TidalPlaylistDetailScreen(
                         }
                         Text(if (isGrayed) "${track.artistNames} • Not downloaded" else track.artistNames, color = Color(0xFF8C8C94), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (track.downloaded || track.isLocal) {
+                    if (showExtras && (track.downloaded || track.isLocal)) {
                         Icon(Icons.Filled.CheckCircle, null, tint = tokens.qualityBadgeFg, modifier = Modifier.size(16.dp).padding(end = 4.dp))
                     }
                     IconButton(onClick = { onToggleTrackDownload(track) }, modifier = Modifier.size(32.dp)) {
@@ -454,11 +527,68 @@ fun TidalPlaylistDetailScreen(
             }
         }
     }
+
+    if (showCreditsModal) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCreditsModal = false },
+            sheetState = sheetState,
+            containerColor = Color(0xFF141418),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                Text("Credits & Info", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(10.dp))
+                Text("Title: ${collection.title}", color = Color.White, fontSize = 14.sp)
+                Text("Curator / Artist: ${collection.owner}", color = Color(0xFFB5B5BC), fontSize = 13.sp)
+                Text(
+                    text = if (showExtras) "Tracks: ${tracks.size} ($dlCount downloaded)" else "Tracks: ${tracks.size}",
+                    color = Color(0xFFB5B5BC),
+                    fontSize = 13.sp
+                )
+                Text("Audio tier: ${state.player.formatLabel.ifBlank { "HIGH • Lossless" }}", color = tokens.qualityBadgeFg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = Color(0xFF232328),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).clickable {
+                            showCreditsModal = false
+                            onToggleCollectionDownload()
+                        }
+                    ) {
+                        Row(modifier = Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (allDone) Icons.Filled.DeleteOutline else Icons.Filled.ArrowDownward, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (allDone) "Remove DL" else "Download", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        color = Color(0xFF232328),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).clickable {
+                            showCreditsModal = false
+                            shareCollection()
+                        }
+                    ) {
+                        Row(modifier = Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Share, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun TidalActionIcon(icon: ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }.padding(horizontal = 10.dp, vertical = 4.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.springBounceClick { onClick() }.padding(horizontal = 10.dp, vertical = 4.dp)) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
         Spacer(Modifier.height(4.dp))
         Text(label, color = Color(0xFFB5B5BC), fontSize = 11.sp)
@@ -477,6 +607,19 @@ fun TidalLibraryScreen(
 ) {
     val env = LocalUiEnv.current
     val showExtras = env.showMystifyExtras || state.isOffline
+    var filterMode by remember { mutableStateOf("All") }
+    var sortAlpha by remember { mutableStateOf(false) }
+
+    val filtered = remember(state.collections, filterMode, sortAlpha, state.tracks) {
+        state.collections.filter { col ->
+            when (filterMode) {
+                "Playlists" -> col.kind == CollectionKind.PLAYLIST
+                "Albums" -> col.kind == CollectionKind.ALBUM
+                "Downloaded" -> state.downloadedCountFor(col) > 0
+                else -> true
+            }
+        }.let { list -> if (sortAlpha) list.sortedBy { it.title.lowercase() } else list }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -494,18 +637,43 @@ fun TidalLibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Collection",
+                    text = if (filterMode == "All") "Collection" else filterMode,
                     color = Color.White,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.weight(1f).clickable { onOpenProfileDrawer() }
                 )
+                IconButton(onClick = { sortAlpha = !sortAlpha }) {
+                    Icon(Icons.Filled.SwapVert, contentDescription = "Sort", tint = if (sortAlpha) Color(0xFF39E5E5) else Color.White, modifier = Modifier.size(22.dp))
+                }
                 IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(22.dp))
+                    TidalHexSettingsIcon(tint = Color.White, size = 22.dp)
+                }
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 10.dp)
+            ) {
+                items(listOf("All", "Playlists", "Albums", "Downloaded")) { chip ->
+                    val active = filterMode == chip
+                    Surface(
+                        color = if (active) Color.White else env.panelColor(Color(0xFF1C1C20)),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.clickable { filterMode = chip }
+                    ) {
+                        Text(
+                            chip,
+                            color = if (active) Color.Black else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
         }
-        items(state.collections, key = { it.uri }) { col ->
+        items(filtered, key = { it.uri }) { col ->
             val dl = state.downloadedCountFor(col)
             val total = state.totalCountFor(col)
             val grayed = state.isOffline && dl == 0

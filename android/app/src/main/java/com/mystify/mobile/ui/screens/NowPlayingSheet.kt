@@ -109,13 +109,22 @@ import com.mystify.mobile.data.MystifyUiState
 import com.mystify.mobile.data.RepeatMode as PlayerRepeatMode
 import com.mystify.mobile.data.Track
 import com.mystify.mobile.data.UiStyle
+import com.mystify.mobile.ui.components.AnimatedCanvasArtwork
 import com.mystify.mobile.ui.components.AppleAirPlayIcon
+import com.mystify.mobile.ui.components.AppleFastForwardIcon
+import com.mystify.mobile.ui.components.AppleFastRewindIcon
 import com.mystify.mobile.ui.components.AppleLyricsBubbleIcon
+import com.mystify.mobile.ui.components.ApplePauseIcon
+import com.mystify.mobile.ui.components.ApplePlayIcon
 import com.mystify.mobile.ui.components.AppleQueueIcon
 import com.mystify.mobile.ui.components.ArtworkBox
 import com.mystify.mobile.ui.components.LiquidGlassAmbientBackground
 import com.mystify.mobile.ui.components.ProfileAvatar
 import com.mystify.mobile.ui.components.SpotifyDevicesIcon
+import com.mystify.mobile.ui.components.SpotifyQueueIcon
+import com.mystify.mobile.ui.components.SpotifyShareIcon
+import com.mystify.mobile.ui.components.SpotifyShuffleIcon
+import com.mystify.mobile.ui.components.TidalSkipIcon
 import com.mystify.mobile.ui.components.WordByWordLyricText
 import com.mystify.mobile.ui.components.liquidGlassCard
 import com.mystify.mobile.ui.components.springBounceClick
@@ -650,12 +659,14 @@ private fun SpotifyNormalPlayer(
             ) { view ->
                 when (view) {
                     PlayerSubView.ART -> {
-                        ArtworkBox(
+                        AnimatedCanvasArtwork(
+                            canvasUrl = if (state.isOffline) null else track.canvasUrl,
                             colorStart = track.artColorStart,
                             colorEnd = track.artColorEnd,
                             size = 360.dp,
                             cornerRadius = 8.dp,
                             grayedOut = !state.canPlay(track),
+                            isPlaying = state.player.isPlaying,
                             artUrl = track.artUrl,
                             modifier = Modifier.fillMaxWidth(0.95f).aspectRatio(1f).shadow(14.dp, RoundedCornerShape(8.dp))
                         )
@@ -700,23 +711,30 @@ private fun SpotifyNormalPlayer(
 
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(CircleShape).clickable { onToggleShuffle() }.padding(6.dp)) {
-                Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = if (state.player.shuffle) accent else Color.White.copy(alpha = 0.88f), modifier = Modifier.size(23.dp))
+                SpotifyShuffleIcon(tint = if (state.player.shuffle) accent else Color.White.copy(alpha = 0.88f), size = 23.dp)
                 Spacer(Modifier.height(2.dp))
                 Box(Modifier.size(4.dp).clip(CircleShape).background(if (state.player.shuffle) accent else Color.Transparent))
             }
             IconButton(onClick = onPrev, modifier = Modifier.size(46.dp)) {
-                Icon(Icons.Filled.SkipPrevious, contentDescription = "Prev", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(40.dp))
+                TidalSkipIcon(next = false, tint = Color.White.copy(alpha = 0.90f), size = 34.dp)
             }
-            Box(modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.White).clickable { onTogglePlay() }, contentAlignment = Alignment.Center) {
-                Icon(if (state.player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "Play/Pause", tint = Color.Black, modifier = Modifier.size(34.dp))
+            Box(modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.White).springBounceClick { onTogglePlay() }, contentAlignment = Alignment.Center) {
+                AnimatedContent(
+                    targetState = state.player.isPlaying,
+                    transitionSpec = { (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f)) togetherWith fadeOut(tween(100)) },
+                    label = "spotifyPlayMorph"
+                ) { playing ->
+                    if (playing) ApplePauseIcon(Color.Black, 28.dp) else ApplePlayIcon(Color.Black, 28.dp)
+                }
             }
             IconButton(onClick = onNext, modifier = Modifier.size(46.dp)) {
-                Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(40.dp))
+                TidalSkipIcon(next = true, tint = Color.White.copy(alpha = 0.92f), size = 34.dp)
             }
+            val timerActive = state.player.sleepTimerMinutes > 0 || state.player.sleepEndOfTrack
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(CircleShape).clickable { onCycleSleepTimer() }.padding(6.dp)) {
-                Icon(Icons.Outlined.Timer, contentDescription = "Timer", tint = if (state.player.sleepTimerMinutes > 0) accent else Color.White.copy(alpha = 0.88f), modifier = Modifier.size(23.dp))
+                Icon(Icons.Outlined.Timer, contentDescription = "Timer", tint = if (timerActive) accent else Color.White.copy(alpha = 0.88f), modifier = Modifier.size(23.dp))
                 Spacer(Modifier.height(2.dp))
-                Box(Modifier.size(4.dp).clip(CircleShape).background(if (state.player.sleepTimerMinutes > 0) accent else Color.Transparent))
+                Box(Modifier.size(4.dp).clip(CircleShape).background(if (timerActive) accent else Color.Transparent))
             }
         }
 
@@ -726,11 +744,11 @@ private fun SpotifyNormalPlayer(
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onShare, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                SpotifyShareIcon(tint = Color.White.copy(alpha = 0.85f), size = 20.dp)
             }
             Spacer(Modifier.width(6.dp))
             IconButton(onClick = { onSetSubView(if (subView == PlayerSubView.QUEUE) PlayerSubView.ART else PlayerSubView.QUEUE) }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue", tint = if (subView == PlayerSubView.QUEUE) accent else Color.White.copy(alpha = 0.85f), modifier = Modifier.size(22.dp))
+                SpotifyQueueIcon(tint = if (subView == PlayerSubView.QUEUE) accent else Color.White.copy(alpha = 0.85f), size = 22.dp)
             }
         }
 
@@ -827,7 +845,7 @@ private fun AppleMusic2026Player(
             if (view == PlayerSubView.ART) {
                 Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.weight(0.4f))
-                    // Signature Apple Music floating rounded square art with bouncy pause scale
+                    // Signature Apple Music floating rounded square art (plays animated Canvas if available)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -836,12 +854,14 @@ private fun AppleMusic2026Player(
                             .shadow(32.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
                             .clip(RoundedCornerShape(14.dp))
                     ) {
-                        ArtworkBox(
+                        AnimatedCanvasArtwork(
+                            canvasUrl = if (state.isOffline) null else track.canvasUrl,
                             colorStart = track.artColorStart,
                             colorEnd = track.artColorEnd,
                             size = 400.dp,
                             cornerRadius = 14.dp,
                             grayedOut = !state.canPlay(track),
+                            isPlaying = state.player.isPlaying,
                             artUrl = track.artUrl,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -959,16 +979,22 @@ private fun AppleMusic2026Player(
 
         Spacer(Modifier.height(18.dp))
 
-        // Bold Apple Music centered transport controls with spring press bounce
+        // Bold Apple Music centered transport controls with spring press bounce & 1:1 rounded icons
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(60.dp).clip(CircleShape).springBounceClick { onPrev() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.FastRewind, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(44.dp))
+                AppleFastRewindIcon(tint = Color.White, size = 40.dp)
             }
             Box(modifier = Modifier.size(72.dp).clip(CircleShape).springBounceClick { onTogglePlay() }, contentAlignment = Alignment.Center) {
-                Icon(if (state.player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(56.dp))
+                AnimatedContent(
+                    targetState = state.player.isPlaying,
+                    transitionSpec = { (fadeIn(tween(150)) + scaleIn(initialScale = 0.72f)) togetherWith fadeOut(tween(100)) },
+                    label = "applePlayMorph"
+                ) { playing ->
+                    if (playing) ApplePauseIcon(tint = Color.White, size = 48.dp) else ApplePlayIcon(tint = Color.White, size = 48.dp)
+                }
             }
             Box(modifier = Modifier.size(60.dp).clip(CircleShape).springBounceClick { onNext() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.FastForward, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(44.dp))
+                AppleFastForwardIcon(tint = Color.White, size = 40.dp)
             }
         }
 
@@ -1116,12 +1142,14 @@ private fun TidalNowPlayingPlayer(
             ) { view ->
                 when (view) {
                     PlayerSubView.ART -> {
-                        ArtworkBox(
+                        AnimatedCanvasArtwork(
+                            canvasUrl = if (state.isOffline) null else track.canvasUrl,
                             colorStart = track.artColorStart,
                             colorEnd = track.artColorEnd,
                             size = 380.dp,
                             cornerRadius = 6.dp,
                             grayedOut = !state.canPlay(track),
+                            isPlaying = state.player.isPlaying,
                             artUrl = track.artUrl,
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f).shadow(20.dp, RoundedCornerShape(6.dp))
                         )
@@ -1233,13 +1261,19 @@ private fun TidalNowPlayingPlayer(
                 Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = if (state.player.shuffle) Color(0xFF39E5E5) else Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
             }
             IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.SkipPrevious, contentDescription = "Prev", tint = Color.White, modifier = Modifier.size(34.dp))
+                TidalSkipIcon(next = false, tint = Color.White, size = 30.dp)
             }
             IconButton(onClick = onTogglePlay, modifier = Modifier.size(64.dp)) {
-                Icon(if (state.player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(48.dp))
+                AnimatedContent(
+                    targetState = state.player.isPlaying,
+                    transitionSpec = { (fadeIn(tween(150)) + scaleIn(initialScale = 0.72f)) togetherWith fadeOut(tween(100)) },
+                    label = "tidalPlayMorph"
+                ) { playing ->
+                    if (playing) ApplePauseIcon(tint = Color.White, size = 40.dp) else ApplePlayIcon(tint = Color.White, size = 40.dp)
+                }
             }
             IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(34.dp))
+                TidalSkipIcon(next = true, tint = Color.White, size = 30.dp)
             }
             IconButton(onClick = onCycleRepeat) {
                 Icon(
@@ -1328,11 +1362,17 @@ private fun FullLyricsPanel(
                     val nextTime = track.lyrics.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 4_000L)
                     val isActive = index == activeIndex
                     val isPast = index < activeIndex
+                    val lineScale by animateFloatAsState(
+                        targetValue = if (isActive && isGlass) 1.03f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "lyricPop"
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .scale(lineScale)
                             .clickable { onSeek(line.timeMs) }
-                            .alpha(if (isActive) 1f else if (isPast) 0.56f else 0.38f)
+                            .alpha(if (isActive) 1f else if (isPast) 0.56f else 0.36f)
                     ) {
                         WordByWordLyricText(
                             line = line,

@@ -10,13 +10,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -282,62 +285,69 @@ private fun MystifyMobileApp(repository: OfflineRepository) {
                 )
             }
 
-            else -> when (selectedTab) {
-                AppTab.HOME -> HomeVariant(
-                    style = state.uiStyle,
-                    state = state,
-                    onOpenCollection = { openPlaylist(it.uri) },
-                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
-                    onToggleOfflineMode = {
-                        repository.updateDownloadConfig { it.copy(forceOfflineMode = !it.forceOfflineMode) }
-                    },
-                    onSelectAccent = { repository.setAccentPreset(it) },
-                    onOpenSettings = { showSettings = true },
-                    onOpenProfileDrawer = { showProfileDrawer = true }
-                )
+            else -> AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+                label = "tabTransition"
+            ) { tab ->
+                when (tab) {
+                    AppTab.HOME -> HomeVariant(
+                        style = state.uiStyle,
+                        state = state,
+                        onOpenCollection = { openPlaylist(it.uri) },
+                        onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
+                        onToggleOfflineMode = {
+                            repository.updateDownloadConfig { it.copy(forceOfflineMode = !it.forceOfflineMode) }
+                        },
+                        onSelectAccent = { repository.setAccentPreset(it) },
+                        onOpenSettings = { showSettings = true },
+                        onOpenProfileDrawer = { showProfileDrawer = true },
+                        onOpenLibrary = { selectedTab = AppTab.LIBRARY }
+                    )
 
-                AppTab.SEARCH -> SearchVariant(
-                    style = state.uiStyle,
-                    state = state,
-                    onPlayTrack = { repository.playTrack(it.uri) },
-                    onToggleDownload = { repository.toggleTrackDownload(it.uri) },
-                    onToggleLike = { repository.toggleLike(it.uri) },
-                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS }
-                )
+                    AppTab.SEARCH -> SearchVariant(
+                        style = state.uiStyle,
+                        state = state,
+                        onPlayTrack = { repository.playTrack(it.uri) },
+                        onToggleDownload = { repository.toggleTrackDownload(it.uri) },
+                        onToggleLike = { repository.toggleLike(it.uri) },
+                        onGoToDownloads = { selectedTab = AppTab.DOWNLOADS }
+                    )
 
-                AppTab.LIBRARY -> LibraryVariant(
-                    style = state.uiStyle,
-                    state = state,
-                    onOpenCollection = { openPlaylist(it.uri) },
-                    onSetFilter = { repository.setLibraryFilter(it) },
-                    onCycleSort = {
-                        val next = when (state.librarySort) {
-                            LibrarySort.RECENTS -> LibrarySort.ALPHABETICAL
-                            LibrarySort.ALPHABETICAL -> LibrarySort.DOWNLOADED
-                            LibrarySort.DOWNLOADED -> LibrarySort.RECENTS
-                        }
-                        repository.setLibrarySort(next)
-                    },
-                    onToggleGridView = { repository.toggleLibraryGridView() },
-                    onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
-                    onOpenSettings = { showSettings = true },
-                    onOpenProfileDrawer = { showProfileDrawer = true }
-                )
+                    AppTab.LIBRARY -> LibraryVariant(
+                        style = state.uiStyle,
+                        state = state,
+                        onOpenCollection = { openPlaylist(it.uri) },
+                        onSetFilter = { repository.setLibraryFilter(it) },
+                        onCycleSort = {
+                            val next = when (state.librarySort) {
+                                LibrarySort.RECENTS -> LibrarySort.ALPHABETICAL
+                                LibrarySort.ALPHABETICAL -> LibrarySort.DOWNLOADED
+                                LibrarySort.DOWNLOADED -> LibrarySort.RECENTS
+                            }
+                            repository.setLibrarySort(next)
+                        },
+                        onToggleGridView = { repository.toggleLibraryGridView() },
+                        onGoToDownloads = { selectedTab = AppTab.DOWNLOADS },
+                        onOpenSettings = { showSettings = true },
+                        onOpenProfileDrawer = { showProfileDrawer = true }
+                    )
 
-                AppTab.DOWNLOADS -> DownloadsScreen(
-                    state = state,
-                    onUpdateConfig = { repository.updateDownloadConfig(it) },
-                    onToggleCollectionDownload = { repository.toggleCollectionDownload(it.uri) },
-                    onOpenCollection = { openPlaylist(it.uri) },
-                    onCancelActiveDownload = { repository.cancelActiveDownload() },
-                    onClearAllDownloads = { repository.clearAllDownloads() },
-                    onStartSpotifyLogin = {
-                        forceShowLoginModal = true
-                        repository.startSpotifyDeviceLogin()
-                    },
-                    onLogoutSpotify = { repository.logoutSpotify() },
-                    onRefreshLibrary = { repository.refreshRealLibrary() }
-                )
+                    AppTab.DOWNLOADS -> DownloadsScreen(
+                        state = state,
+                        onUpdateConfig = { repository.updateDownloadConfig(it) },
+                        onToggleCollectionDownload = { repository.toggleCollectionDownload(it.uri) },
+                        onOpenCollection = { openPlaylist(it.uri) },
+                        onCancelActiveDownload = { repository.cancelActiveDownload() },
+                        onClearAllDownloads = { repository.clearAllDownloads() },
+                        onStartSpotifyLogin = {
+                            forceShowLoginModal = true
+                            repository.startSpotifyDeviceLogin()
+                        },
+                        onLogoutSpotify = { repository.logoutSpotify() },
+                        onRefreshLibrary = { repository.refreshRealLibrary() }
+                    )
+                }
             }
         }
 

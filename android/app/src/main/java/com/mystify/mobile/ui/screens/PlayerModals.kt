@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystify.mobile.data.ConnectDevice
 import com.mystify.mobile.ui.theme.LocalAccentColor
+import com.mystify.mobile.ui.theme.LocalUiEnv
 import com.mystify.mobile.ui.theme.MystifyColors
 
 /**
@@ -184,8 +185,10 @@ fun ConnectDevicesModal(
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Spacer(Modifier.height(8.dp))
 
+            val env = LocalUiEnv.current
+            val phoneLabel = if (env.showMystifyExtras) "This phone (Mystify)" else "This phone"
             val list = devices.ifEmpty {
-                listOf(ConnectDevice("this_phone", "This phone (Mystify)", "Smartphone", isActive = true, isThisPhone = true))
+                listOf(ConnectDevice("this_phone", phoneLabel, "Smartphone", isActive = true, isThisPhone = true))
             }
             list.forEach { dev ->
                 val icon = when (dev.type.lowercase()) {
@@ -217,7 +220,8 @@ fun ConnectDevicesModal(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(dev.name, color = if (dev.isActive) accent else Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                        val displayName = if (dev.isThisPhone && !env.showMystifyExtras) "This phone" else dev.name
+                        Text(displayName, color = if (dev.isActive) accent else Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                         Text(if (dev.isActive) "Active • ${dev.type}" else dev.type, color = Color(0xFF9A9AA2), fontSize = 12.sp)
                     }
                     if (dev.isActive) {

@@ -39,7 +39,8 @@ fun HomeVariant(
     onToggleOfflineMode: () -> Unit,
     onSelectAccent: (AccentPreset) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenProfileDrawer: () -> Unit
+    onOpenProfileDrawer: () -> Unit,
+    onOpenLibrary: () -> Unit = {}
 ) {
     AnimatedContent(
         targetState = style,
@@ -66,7 +67,8 @@ fun HomeVariant(
                 state = state,
                 onOpenCollection = onOpenCollection,
                 onOpenSettings = onOpenSettings,
-                onOpenProfileDrawer = onOpenProfileDrawer
+                onOpenProfileDrawer = onOpenProfileDrawer,
+                onOpenLibrary = onOpenLibrary
             )
         }
     }

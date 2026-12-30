@@ -28,13 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -183,7 +183,7 @@ fun ProfileSideDrawer(
 
                     // Menu entries
                     item {
-                        DrawerMenuItem(Icons.Filled.ShowChart, "Listening stats", onOpenStats)
+                        DrawerMenuItem(Icons.AutoMirrored.Filled.ShowChart, "Listening stats", onOpenStats)
                         DrawerMenuItem(Icons.Filled.History, "Recents", onOpenRecents)
                         DrawerMenuItem(Icons.Filled.Campaign, "Downloads & Offline", onOpenDownloads)
                         DrawerMenuItem(Icons.Filled.Settings, "Settings and privacy", onOpenSettings)

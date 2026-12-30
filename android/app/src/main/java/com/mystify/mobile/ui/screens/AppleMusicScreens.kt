@@ -1,5 +1,6 @@
 package com.mystify.mobile.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,26 +30,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +68,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,6 +317,13 @@ fun AppleMusicSearchScreen(
                     onValueChange = { query = it },
                     placeholder = { Text("Artists, Songs, Lyrics and More", color = Color.White.copy(alpha = 0.55f)) },
                     leadingIcon = { Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = 0.7f)) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Color.White.copy(alpha = 0.75f))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -334,12 +350,20 @@ fun AppleMusicSearchScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(98.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(
+                                                    Color(c1).copy(alpha = if (env.hasWallpaper) 0.58f else 0.92f),
+                                                    Color(c2).copy(alpha = if (env.hasWallpaper) 0.62f else 0.95f)
+                                                )
+                                            )
+                                        )
                                         .liquidGlassCard(
                                             shape = RoundedCornerShape(14.dp),
-                                            fillColor = Color(c1).copy(alpha = if (env.hasWallpaper) 0.52f else 0.90f),
-                                            highlightAlpha = 0.28f
+                                            fillColor = Color.Transparent,
+                                            highlightAlpha = 0.30f
                                         )
-                                        .background(Brush.linearGradient(listOf(Color(c1).copy(alpha = 0.35f), Color(c2).copy(alpha = 0.55f))))
                                         .springBounceClick { query = title.split(" ").first() }
                                         .padding(14.dp)
                                 ) {
@@ -385,6 +409,16 @@ fun AppleMusicLibraryScreen(
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
     val showExtras = env.showMystifyExtras || state.isOffline
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+
+    val displayedCollections = remember(state.collections, selectedCategory, state.tracks) {
+        when (selectedCategory) {
+            "PLAYLISTS" -> state.collections.filter { it.kind == CollectionKind.PLAYLIST }
+            "ALBUMS" -> state.collections.filter { it.kind == CollectionKind.ALBUM }
+            "DOWNLOADED" -> state.collections.filter { state.downloadedCountFor(it) > 0 }
+            else -> state.collections
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -409,7 +443,7 @@ fun AppleMusicLibraryScreen(
             }
         }
 
-        // Apple Music classic category rows
+        // Apple Music classic category rows (real working filters)
         item {
             Column(
                 modifier = Modifier
@@ -417,20 +451,51 @@ fun AppleMusicLibraryScreen(
                     .padding(horizontal = 20.dp)
                     .liquidGlassCard(RoundedCornerShape(16.dp), env.panelColor(Color(0xFF141418)))
             ) {
-                AppleCategoryRow(Icons.Filled.QueueMusic, "Playlists", accent) {}
+                AppleCategoryRow(Icons.AutoMirrored.Filled.QueueMusic, "Playlists", accent, selectedCategory == "PLAYLISTS") {
+                    selectedCategory = if (selectedCategory == "PLAYLISTS") null else "PLAYLISTS"
+                }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(start = 52.dp))
-                AppleCategoryRow(Icons.Filled.LibraryMusic, "Albums", accent) {}
+                AppleCategoryRow(Icons.Filled.LibraryMusic, "Albums", accent, selectedCategory == "ALBUMS") {
+                    selectedCategory = if (selectedCategory == "ALBUMS") null else "ALBUMS"
+                }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(start = 52.dp))
-                AppleCategoryRow(Icons.Filled.ArrowDownward, "Downloaded", accent) {}
+                AppleCategoryRow(Icons.Filled.ArrowDownward, "Downloaded", accent, selectedCategory == "DOWNLOADED") {
+                    selectedCategory = if (selectedCategory == "DOWNLOADED") null else "DOWNLOADED"
+                }
             }
             Spacer(Modifier.height(22.dp))
-            Text("Recently Added", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (selectedCategory) {
+                        "PLAYLISTS" -> "Playlists"
+                        "ALBUMS" -> "Albums"
+                        "DOWNLOADED" -> "Downloaded"
+                        else -> "Recently Added"
+                    },
+                    color = Color.White,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selectedCategory != null) {
+                    Text(
+                        text = "Show all",
+                        color = accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { selectedCategory = null }
+                    )
+                }
+            }
         }
 
-        if (state.collections.isEmpty() && state.isLoadingLibrary) {
+        if (displayedCollections.isEmpty() && state.isLoadingLibrary) {
             items(4) { LibraryRowSkeleton() }
         } else {
-            items(state.collections.chunked(2)) { pair ->
+            items(displayedCollections.chunked(2)) { pair ->
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     pair.forEach { col ->
                         val dl = state.downloadedCountFor(col)
@@ -455,18 +520,33 @@ fun AppleMusicLibraryScreen(
 }
 
 @Composable
-private fun AppleCategoryRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, accent: Color, onClick: () -> Unit) {
+private fun AppleCategoryRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    accent: Color,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
-        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.45f))
+        Text(label, color = if (selected) accent else Color.White, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+        Icon(
+            imageVector = if (selected) Icons.Filled.Check else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = if (selected) accent else Color.White.copy(alpha = 0.45f)
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppleMusicCollectionDetailScreen(
     collection: PlaylistCollection,
@@ -480,11 +560,13 @@ fun AppleMusicCollectionDetailScreen(
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
+    val context = LocalContext.current
     val showExtras = env.showMystifyExtras || state.isOffline
     val tracks = state.tracksFor(collection)
     val dlCount = tracks.count { it.downloaded || it.isLocal }
     val allDone = tracks.isNotEmpty() && dlCount == tracks.size
     val tint = Color(collection.artColorStart)
+    var showMenu by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -507,7 +589,7 @@ fun AppleMusicCollectionDetailScreen(
                         IconButton(onClick = onToggleCollectionDownload) {
                             Icon(if (allDone) Icons.Filled.CheckCircle else Icons.Filled.ArrowDownward, null, tint = if (allDone) accent else Color.White)
                         }
-                        IconButton(onClick = {}) { Icon(Icons.Filled.MoreHoriz, null, tint = Color.White) }
+                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreHoriz, null, tint = Color.White) }
                     }
                 }
                 ArtworkBox(collection.artColorStart, collection.artColorEnd, 224.dp, 16.dp, icon = iconForCollection(collection.kind, collection.uri), artUrl = collection.artUrl)
@@ -582,6 +664,44 @@ fun AppleMusicCollectionDetailScreen(
                         }
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                }
+            }
+        }
+    }
+
+    if (showMenu) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMenu = false },
+            sheetState = sheetState,
+            containerColor = Color(0xF51C1C22),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                Text(collection.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("${collection.owner} • ${tracks.size} songs", color = Color.White.copy(alpha = 0.65f), fontSize = 12.5.sp)
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                AppleCategoryRow(Icons.Filled.Shuffle, "Shuffle Play", accent) {
+                    showMenu = false
+                    onPlayAll(true)
+                }
+                AppleCategoryRow(
+                    if (allDone) Icons.Filled.DeleteOutline else Icons.Filled.ArrowDownward,
+                    if (allDone) "Remove Downloads" else "Download for Offline",
+                    if (allDone) MystifyColors.Danger else accent
+                ) {
+                    showMenu = false
+                    onToggleCollectionDownload()
+                }
+                AppleCategoryRow(Icons.Filled.Share, "Share", Color.White) {
+                    showMenu = false
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "${collection.title} — ${collection.owner}")
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
                 }
             }
         }

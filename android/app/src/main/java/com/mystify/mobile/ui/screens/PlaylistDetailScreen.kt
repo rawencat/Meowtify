@@ -347,6 +347,7 @@ fun PlaylistDetailScreen(
                     track = track,
                     isCurrent = state.player.currentTrackUri == track.uri,
                     isOffline = state.isOffline,
+                    isPlaying = state.player.isPlaying,
                     onPlay = { onPlayTrack(track) },
                     onToggleDownload = { onToggleTrackDownload(track) },
                     onToggleLike = { onToggleLike(track) }

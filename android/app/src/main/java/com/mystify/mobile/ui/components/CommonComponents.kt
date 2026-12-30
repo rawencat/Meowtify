@@ -1,6 +1,21 @@
 package com.mystify.mobile.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface as AndroidSurface
+import android.view.TextureView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,6 +68,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -63,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,6 +89,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -281,6 +299,106 @@ fun ArtworkBox(
     }
 }
 
+/**
+ * Renders animated Spotify Canvas looping video via TextureView + muted MediaPlayer when available,
+ * seamlessly falling back to the static cover [ArtworkBox] if offline, loading, or unsupported.
+ */
+@Composable
+fun AnimatedCanvasArtwork(
+    canvasUrl: String?,
+    colorStart: Long,
+    colorEnd: Long,
+    size: Dp,
+    cornerRadius: Dp = 8.dp,
+    grayedOut: Boolean = false,
+    isPlaying: Boolean = true,
+    artUrl: String? = null,
+    modifier: Modifier = Modifier
+) {
+    var videoReady by remember(canvasUrl) { mutableStateOf(false) }
+    var videoFailed by remember(canvasUrl) { mutableStateOf(false) }
+    var mediaPlayerRef by remember(canvasUrl) { mutableStateOf<MediaPlayer?>(null) }
+
+    LaunchedEffect(isPlaying, videoReady, mediaPlayerRef) {
+        val mp = mediaPlayerRef ?: return@LaunchedEffect
+        if (!videoReady) return@LaunchedEffect
+        runCatching {
+            if (isPlaying && !mp.isPlaying) mp.start()
+            else if (!isPlaying && mp.isPlaying) mp.pause()
+        }
+    }
+
+    DisposableEffect(canvasUrl) {
+        onDispose {
+            runCatching { mediaPlayerRef?.release() }
+            mediaPlayerRef = null
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+    ) {
+        ArtworkBox(
+            colorStart = colorStart,
+            colorEnd = colorEnd,
+            size = size,
+            cornerRadius = cornerRadius,
+            grayedOut = grayedOut,
+            artUrl = artUrl,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (!grayedOut && !canvasUrl.isNullOrBlank() && !videoFailed) {
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        alpha = 0f
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                runCatching {
+                                    val mp = MediaPlayer().apply {
+                                        setSurface(AndroidSurface(st))
+                                        setVolume(0f, 0f)
+                                        isLooping = true
+                                        setDataSource(canvasUrl)
+                                        setOnPreparedListener { player ->
+                                            val vw = player.videoWidth.toFloat().coerceAtLeast(1f)
+                                            val vh = player.videoHeight.toFloat().coerceAtLeast(1f)
+                                            val scale = maxOf(width / vw, height / vh)
+                                            val matrix = Matrix().apply {
+                                                setScale(vw * scale / width, vh * scale / height, width / 2f, height / 2f)
+                                            }
+                                            setTransform(matrix)
+                                            if (isPlaying) player.start()
+                                            videoReady = true
+                                            animate().alpha(1f).setDuration(360).start()
+                                        }
+                                        setOnErrorListener { _, _, _ ->
+                                            videoFailed = true
+                                            true
+                                        }
+                                        prepareAsync()
+                                    }
+                                    mediaPlayerRef = mp
+                                }.onFailure { videoFailed = true }
+                            }
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                runCatching { mediaPlayerRef?.release() }
+                                mediaPlayerRef = null
+                                return true
+                            }
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
 fun iconForCollection(kind: CollectionKind, uri: String): ImageVector = when {
     kind == CollectionKind.LIKED_SONGS -> Icons.Filled.Favorite
     uri.contains("local") -> Icons.Filled.Folder
@@ -393,6 +511,7 @@ fun TrackRow(
     track: Track,
     isCurrent: Boolean,
     isOffline: Boolean,
+    isPlaying: Boolean = true,
     showArt: Boolean = true,
     onPlay: () -> Unit,
     onToggleDownload: () -> Unit,
@@ -437,7 +556,7 @@ fun TrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isCurrent) {
-                    AnimatedEqualizerBars(color = accent, isPlaying = true, size = 13.dp)
+                    AnimatedEqualizerBars(color = accent, isPlaying = isPlaying, size = 13.dp)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
@@ -630,24 +749,41 @@ fun MiniPlayerBar(
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(Color.White)
-                            .clickable { onTogglePlay() },
+                            .springBounceClick { onTogglePlay() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = { (fadeIn(tween(140)) + scaleIn(initialScale = 0.7f)) togetherWith fadeOut(tween(100)) },
+                            label = "tidalMiniPlay"
+                        ) { playing ->
+                            if (playing) ApplePauseIcon(Color.Black, 18.dp) else ApplePlayIcon(Color.Black, 18.dp)
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
                     IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipNext,
-                            contentDescription = "Next",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        TidalSkipIcon(next = true, tint = Color.White, size = 21.dp)
+                    }
+                } else if (isGlass) {
+                    // 1:1 Apple Music iOS 26 Mini Player: crisp Play/Pause + Fast Forward (no hard bar)
+                    Box(
+                        modifier = Modifier.size(36.dp).clip(CircleShape).springBounceClick { onTogglePlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = { (fadeIn(tween(140)) + scaleIn(initialScale = 0.7f)) togetherWith fadeOut(tween(100)) },
+                            label = "appleMiniPlay"
+                        ) { playing ->
+                            if (playing) ApplePauseIcon(Color.White, 19.dp) else ApplePlayIcon(Color.White, 20.dp)
+                        }
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    Box(
+                        modifier = Modifier.size(36.dp).clip(CircleShape).springBounceClick { onNext() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppleFastForwardIcon(Color.White, 21.dp)
                     }
                 } else {
                     IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
@@ -659,23 +795,31 @@ fun MiniPlayerBar(
                         )
                     }
                     IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = if (unavailable) MystifyColors.OfflineGrayText else Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = { (fadeIn(tween(140)) + scaleIn(initialScale = 0.75f)) togetherWith fadeOut(tween(100)) },
+                            label = "spotifyMiniPlay"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                tint = if (unavailable) MystifyColors.OfflineGrayText else Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     }
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = if (unavailable) MystifyColors.OfflineGrayBadge else Color.White,
-                trackColor = Color.White.copy(alpha = 0.2f)
-            )
+            if (!isGlass) {
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    color = if (unavailable) MystifyColors.OfflineGrayBadge else Color.White,
+                    trackColor = Color.White.copy(alpha = 0.2f)
+                )
+            }
         }
     }
 }
@@ -727,9 +871,9 @@ fun BottomNavBar(
                     if (tab == AppTab.DOWNLOADS && hasActiveDownload) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
                                 .align(Alignment.TopEnd)
-                                .padding(top = 6.dp, end = 16.dp)
+                                .padding(top = 6.dp, end = 17.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
                                 .background(accent)
                         )
@@ -773,7 +917,21 @@ fun BottomNavBar(
                 ) {
                     appleTabs.forEach { tab ->
                         val selected = tab == selectedTab
-                        val tint = if (selected) accent else Color.White.copy(alpha = 0.78f)
+                        val tint by animateColorAsState(
+                            targetValue = if (selected) accent else Color.White.copy(alpha = 0.78f),
+                            animationSpec = tween(220),
+                            label = "appleNavTint"
+                        )
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                            animationSpec = tween(220),
+                            label = "appleNavPill"
+                        )
+                        val tabScale by animateFloatAsState(
+                            targetValue = if (selected) 1.04f else 0.96f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "appleNavScale"
+                        )
                         val shortLabel = when (tab) {
                             AppTab.LIBRARY -> "Library"
                             else -> tab.label
@@ -781,8 +939,9 @@ fun BottomNavBar(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .scale(tabScale)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                .background(pillBg)
                                 .springBounceClick { onSelect(tab) }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
