@@ -1,5 +1,7 @@
 /target/
 /dist/
+*.jks
+*.keystore
 android/.gradle/
 android/app/build/
 android/build/
