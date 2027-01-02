@@ -154,6 +154,7 @@ fun CollectionDetailVariant(
     onCancelDownload: () -> Unit,
     onToggleTrackDownload: (Track) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit = {},
     onGoToDownloads: () -> Unit
 ) {
     when (style) {
@@ -167,6 +168,7 @@ fun CollectionDetailVariant(
             onCancelDownload = onCancelDownload,
             onToggleTrackDownload = onToggleTrackDownload,
             onToggleLike = onToggleLike,
+            onAddToQueue = onAddToQueue,
             onGoToDownloads = onGoToDownloads
         )
         UiStyle.APPLE_MUSIC -> AppleMusicCollectionDetailScreen(
