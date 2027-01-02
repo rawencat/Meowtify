@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,39 +48,64 @@ object CoverImageCache {
         memoryCache.get(url)?.let { return it }
 
         val mutex = inFlight.getOrPut(url) { Mutex() }
-        return mutex.withLock {
-            memoryCache.get(url)?.let { return@withLock it }
-            withContext(Dispatchers.IO) {
-                // 1. Check disk cache asynchronously
-                val file = diskFile(url)
-                if (file != null && file.exists() && file.length() > 0L) {
-                    val bmp = decodeSampled(file.readBytes())
-                    if (bmp != null) {
-                        memoryCache.put(url, bmp)
-                        return@withContext bmp
+        return try {
+            mutex.withLock {
+                memoryCache.get(url)?.let { return@withLock it }
+                withContext(Dispatchers.IO) {
+                    // 1. Check disk cache asynchronously (remove corrupt files automatically)
+                    val file = diskFile(url)
+                    if (file != null && file.exists() && file.length() > 0L) {
+                        val bmp = runCatching { decodeSampled(file.readBytes()) }.getOrNull()
+                        if (bmp != null) {
+                            memoryCache.put(url, bmp)
+                            return@withContext bmp
+                        } else {
+                            runCatching { file.delete() }
+                        }
                     }
+                    // 2. Fetch over HTTPS with retries on transient errors / rate limits
+                    var attempt = 0
+                    while (attempt < 3) {
+                        attempt++
+                        var shouldRetry = false
+                        val bmp = runCatching {
+                            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 10_000
+                                readTimeout = 12_000
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", "MeowtifyMobile/1.0.0")
+                            }
+                            val bytes = try {
+                                val code = conn.responseCode
+                                if (code == 429 || code in 500..599) {
+                                    shouldRetry = true
+                                    return@runCatching null
+                                }
+                                if (code !in 200..299) return@runCatching null
+                                conn.inputStream.use { it.readBytes() }
+                            } finally {
+                                conn.disconnect()
+                            }
+                            if (bytes.isEmpty()) {
+                                shouldRetry = true
+                                return@runCatching null
+                            }
+                            val decoded = decodeSampled(bytes) ?: return@runCatching null
+                            file?.let { runCatching { it.writeBytes(bytes) } }
+                            memoryCache.put(url, decoded)
+                            decoded
+                        }.onFailure {
+                            shouldRetry = true
+                        }.getOrNull()
+                        if (bmp != null) return@withContext bmp
+                        if (!shouldRetry || attempt >= 3) break
+                        delay(if (attempt == 1) 250L else 650L)
+                    }
+                    null
                 }
-                // 2. Fetch over HTTPS
-                runCatching {
-                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 6_000
-                        readTimeout = 8_000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "MeowtifyMobile/0.9.9")
-                    }
-                    val bytes = try {
-                        if (conn.responseCode !in 200..299) return@runCatching null
-                        conn.inputStream.use { it.readBytes() }
-                    } finally {
-                        conn.disconnect()
-                    }
-                    if (bytes.isEmpty()) return@runCatching null
-                    val bmp = decodeSampled(bytes) ?: return@runCatching null
-                    file?.let { runCatching { it.writeBytes(bytes) } }
-                    memoryCache.put(url, bmp)
-                    bmp
-                }.getOrNull()
             }
+        } finally {
+            inFlight.remove(url)
         }
     }
 

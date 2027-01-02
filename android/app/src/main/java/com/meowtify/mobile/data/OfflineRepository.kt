@@ -115,12 +115,15 @@ class OfflineRepository(private val context: Context) {
     private val chatsFile = File(context.filesDir, "chats.json")
     private val eqFile = File(context.filesDir, "eq.json")
     private val wallpaperFile = File(context.filesDir, "custom_wallpaper.jpg")
+    private val lyricsCacheDir = File(context.filesDir, "lyrics_cache").apply { mkdirs() }
 
     private val _state = MutableStateFlow(MeowtifyUiState())
     val state: StateFlow<MeowtifyUiState> = _state.asStateFlow()
 
     private var downloadJob: Job? = null
     private var playbackJob: Job? = null
+    private var autoSyncJob: Job? = null
+    private var activeCollectionUri: String? = null
     private var loginJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     private val playCounts = mutableMapOf<String, Int>()
@@ -187,7 +190,44 @@ class OfflineRepository(private val context: Context) {
         MeowtifyNative.setAudioQuality(savedConfig.quality.ordinal)
         registerConnectivityMonitor()
         startPlaybackTicker()
+        startAutoLibrarySync()
         restoreSpotifySession()
+    }
+
+    /** Tracks the currently viewed playlist/collection so auto-sync updates it immediately. */
+    fun setActiveCollection(collectionUri: String?) {
+        activeCollectionUri = collectionUri
+    }
+
+    /** Periodically syncs Spotify library & active playlist so external changes appear automatically. */
+    private fun startAutoLibrarySync() {
+        autoSyncJob?.cancel()
+        autoSyncJob = scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(20_000L)
+                val s = _state.value
+                if (!s.auth.loggedIn || s.isOffline) continue
+                runCatching {
+                    val libRaw = MeowtifyNative.loadLibrary()
+                    val libObj = JSONObject(libRaw)
+                    if (libObj.optBoolean("ok", false)) {
+                        PageCache.put("library_v3", libRaw)
+                        applyLibraryJson(libRaw, showToast = false)
+                    }
+                }
+                val openUri = activeCollectionUri
+                if (!openUri.isNullOrBlank()) {
+                    runCatching {
+                        val colRaw = MeowtifyNative.loadCollection(openUri)
+                        val colObj = JSONObject(colRaw)
+                        if (colObj.optBoolean("ok", false)) {
+                            PageCache.put("col_v3_$openUri", colRaw)
+                            applyCollectionJson(openUri, colRaw)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun restoreSpotifySession() {
@@ -836,45 +876,94 @@ class OfflineRepository(private val context: Context) {
         }
     }
 
-    private fun loadLyricsForTrack(trackUri: String) {
-        if (!_state.value.auth.loggedIn || _state.value.isOffline) return
-        scope.launch(Dispatchers.IO) {
-            val raw = MeowtifyNative.loadLyrics(trackUri)
-            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@launch
-            val linesArr = obj.optJSONArray("lines") ?: return@launch
-            val parsed = buildList {
-                for (i in 0 until linesArr.length()) {
-                    val item = linesArr.getJSONObject(i)
-                    val words = item.optString("words")
-                    if (words.isBlank()) continue
-                    val sylArr = item.optJSONArray("syllables")
-                    val syllables = buildList {
-                        if (sylArr != null) {
-                            for (j in 0 until sylArr.length()) {
-                                val sy = sylArr.getJSONObject(j)
-                                add(
-                                    LyricSyllable(
-                                        startByte = sy.optInt("start", 0),
-                                        startMs = sy.optLong("start_ms", 0L),
-                                        endMs = if (sy.isNull("end_ms")) null else sy.optLong("end_ms")
-                                    )
+    private fun lyricsFileFor(trackUri: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(trackUri.toByteArray())
+            .take(16)
+            .joinToString("") { "%02x".format(it) }
+        return File(lyricsCacheDir, "$digest.json")
+    }
+
+    private fun parseLyricsJson(raw: String): List<LyricLine> {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+        val linesArr = obj.optJSONArray("lines") ?: return emptyList()
+        return buildList {
+            for (i in 0 until linesArr.length()) {
+                val item = linesArr.getJSONObject(i)
+                val words = item.optString("words")
+                if (words.isBlank()) continue
+                val sylArr = item.optJSONArray("syllables")
+                val syllables = buildList {
+                    if (sylArr != null) {
+                        for (j in 0 until sylArr.length()) {
+                            val sy = sylArr.getJSONObject(j)
+                            add(
+                                LyricSyllable(
+                                    startByte = sy.optInt("start", 0),
+                                    startMs = sy.optLong("start_ms", 0L),
+                                    endMs = if (sy.isNull("end_ms")) null else sy.optLong("end_ms")
                                 )
-                            }
+                            )
                         }
                     }
-                    add(
-                        LyricLine(
-                            timeMs = item.optLong("start_ms", 0L),
-                            text = words,
-                            endMs = if (item.isNull("end_ms")) null else item.optLong("end_ms"),
-                            syllables = syllables,
-                            translation = item.optString("translation").takeIf { it.isNotBlank() && it != "null" },
-                            backgroundWords = item.optString("background_words").takeIf { it.isNotBlank() && it != "null" }
-                        )
-                    )
                 }
+                add(
+                    LyricLine(
+                        timeMs = item.optLong("start_ms", 0L),
+                        text = words,
+                        endMs = if (item.isNull("end_ms")) null else item.optLong("end_ms"),
+                        syllables = syllables,
+                        translation = item.optString("translation").takeIf { it.isNotBlank() && it != "null" },
+                        backgroundWords = item.optString("background_words").takeIf { it.isNotBlank() && it != "null" }
+                    )
+                )
             }
+        }
+    }
+
+    private fun saveLyricsToDisk(trackUri: String, raw: String) {
+        if (raw.isBlank()) return
+        runCatching {
+            val file = lyricsFileFor(trackUri)
+            if (parseLyricsJson(raw).isNotEmpty()) {
+                file.writeText(raw)
+            }
+        }
+    }
+
+    private fun loadLyricsFromDisk(trackUri: String): List<LyricLine> {
+        return runCatching {
+            val file = lyricsFileFor(trackUri)
+            if (file.exists() && file.length() > 0L) parseLyricsJson(file.readText()) else emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    private fun cacheLyricsForTrackBlocking(trackUri: String) {
+        if (!_state.value.auth.loggedIn || _state.value.isOffline) return
+        val file = lyricsFileFor(trackUri)
+        if (file.exists() && file.length() > 0L) return
+        runCatching {
+            val raw = MeowtifyNative.loadLyrics(trackUri)
+            saveLyricsToDisk(trackUri, raw)
+        }
+    }
+
+    private fun loadLyricsForTrack(trackUri: String) {
+        scope.launch(Dispatchers.IO) {
+            // Always try offline cached lyrics first (works with zero connection!)
+            val cached = loadLyricsFromDisk(trackUri)
+            if (cached.isNotEmpty()) {
+                _state.update { s ->
+                    val existing = s.tracks[trackUri] ?: return@update s
+                    s.copy(tracks = s.tracks + (trackUri to existing.copy(lyrics = cached)))
+                }
+                return@launch
+            }
+            if (!_state.value.auth.loggedIn || _state.value.isOffline) return@launch
+            val raw = MeowtifyNative.loadLyrics(trackUri)
+            val parsed = parseLyricsJson(raw)
             if (parsed.isNotEmpty()) {
+                saveLyricsToDisk(trackUri, raw)
                 _state.update { s ->
                     val existing = s.tracks[trackUri] ?: return@update s
                     s.copy(tracks = s.tracks + (trackUri to existing.copy(lyrics = parsed)))
@@ -1053,6 +1142,18 @@ class OfflineRepository(private val context: Context) {
         }
         if (_state.value.auth.loggedIn) {
             scope.launch(Dispatchers.IO) { MeowtifyNative.setTrackLiked(trackUri, nowLiked) }
+        }
+    }
+
+    fun addToQueue(trackUri: String) {
+        val track = _state.value.tracks[trackUri] ?: return
+        _state.update { s ->
+            val list = s.player.queueUris.toMutableList()
+            list.add(trackUri)
+            s.copy(
+                player = s.player.copy(queueUris = list),
+                statusMessage = "Added \"${track.title}\" to queue"
+            )
         }
     }
 
@@ -1496,6 +1597,7 @@ class OfflineRepository(private val context: Context) {
             if (obj != null && obj.optBoolean("ok", false)) {
                 val bytes = obj.optLong("bytes", 0L)
                 val mb = bytes / (1024f * 1024f)
+                cacheLyricsForTrackBlocking(trackUri)
                 refreshPinnedBytes()
                 _state.update { curr ->
                     val existing = curr.tracks[trackUri] ?: return@update curr
@@ -1579,8 +1681,23 @@ class OfflineRepository(private val context: Context) {
                 )
             }
 
+            var lastError = ""
+            var consecutiveOffline = 0
             for (track in missing) {
-                if (!isActive || _state.value.isOffline) break
+                if (!isActive) break
+                if (_state.value.downloadConfig.forceOfflineMode) break
+                if (!checkCurrentNetwork()) {
+                    consecutiveOffline += 1
+                    if (consecutiveOffline <= 3) {
+                        delay(1500L)
+                        if (!checkCurrentNetwork()) continue
+                    } else {
+                        lastError = "No internet connection"
+                        break
+                    }
+                } else {
+                    consecutiveOffline = 0
+                }
                 if (limitBytes > 0L && MeowtifyNative.pinnedSizeBytes() >= limitBytes) {
                     _state.update {
                         it.copy(
@@ -1599,15 +1716,32 @@ class OfflineRepository(private val context: Context) {
                         )
                     )
                 }
-                val raw = MeowtifyNative.downloadTrack(track.uri)
-                val obj = runCatching { JSONObject(raw) }.getOrNull()
-                if (obj != null && obj.optBoolean("ok", false)) {
-                    val mb = obj.optLong("bytes", 0L) / (1024f * 1024f)
+                var downloadedOk = false
+                var trackMb = 0f
+                var attempt = 0
+                while (attempt < 3 && isActive) {
+                    attempt += 1
+                    val raw = MeowtifyNative.downloadTrack(track.uri)
+                    val obj = runCatching { JSONObject(raw) }.getOrNull()
+                    if (obj != null && obj.optBoolean("ok", false)) {
+                        trackMb = obj.optLong("bytes", 0L) / (1024f * 1024f)
+                        downloadedOk = true
+                        break
+                    }
+                    val err = obj?.optString("error").orEmpty()
+                    lastError = err.ifBlank { "Download error" }
+                    val isRateLimit = err.contains("429") || err.contains("rate", ignoreCase = true) || err.contains("too many", ignoreCase = true)
+                    if (attempt < 3) {
+                        delay(if (isRateLimit) 1800L * attempt else 450L * attempt)
+                    }
+                }
+                if (downloadedOk) {
+                    cacheLyricsForTrackBlocking(track.uri)
                     done += 1
                     _state.update { curr ->
                         val existing = curr.tracks[track.uri] ?: track
                         curr.copy(
-                            tracks = curr.tracks + (track.uri to existing.copy(downloaded = true, sizeMb = mb)),
+                            tracks = curr.tracks + (track.uri to existing.copy(downloaded = true, sizeMb = trackMb)),
                             collections = curr.collections.map {
                                 if (it.uri == latestCol.uri) it.copy(knownDownloadedCount = done, knownTotalCount = total) else it
                             },
@@ -1617,6 +1751,8 @@ class OfflineRepository(private val context: Context) {
                 } else {
                     failed += 1
                 }
+                // Gentle pacing prevents Spotify CDN 429 rate-limits on long playlists
+                delay(110L)
             }
 
             val finalTracks = _state.value.tracksFor(latestCol)
@@ -1625,10 +1761,10 @@ class OfflineRepository(private val context: Context) {
             _state.update {
                 it.copy(
                     activeDownload = null,
-                    statusMessage = if (failed == 0) {
-                        "Downloaded \"${latestCol.title}\" ($done/$total songs)"
-                    } else {
-                        "Downloaded $done/$total songs ($failed failed)"
+                    statusMessage = when {
+                        failed == 0 && lastError.isBlank() -> "Downloaded \"${latestCol.title}\" ($done/$total songs)"
+                        lastError.isNotBlank() -> "Downloaded $done/$total songs ($failed failed · $lastError)"
+                        else -> "Downloaded $done/$total songs ($failed failed)"
                     }
                 )
             }
@@ -2017,6 +2153,7 @@ class OfflineRepository(private val context: Context) {
     fun release() {
         downloadJob?.cancel()
         playbackJob?.cancel()
+        autoSyncJob?.cancel()
         saveLastPlayback()
         connectivityCallback?.let {
             runCatching {

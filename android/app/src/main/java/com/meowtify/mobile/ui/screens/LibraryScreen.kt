@@ -82,7 +82,7 @@ fun LibraryScreen(
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
 
     val filtered = remember(state.collections, state.libraryFilter, state.librarySort, state.tracks) {
         state.collections.filter { col ->
@@ -148,7 +148,7 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    if (state.isOffline) {
+                    if (state.isOffline && showExtras) {
                         Icon(
                             imageVector = Icons.Filled.WifiOff,
                             contentDescription = "Offline",
@@ -203,7 +203,7 @@ fun LibraryScreen(
             }
         }
 
-        if (state.isOffline) {
+        if (state.isOffline && showExtras) {
             item {
                 OfflineBanner(
                     downloadedCount = state.downloadedTracksCount,
@@ -303,7 +303,7 @@ private fun LibraryListRow(
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || isOffline
+    val showExtras = env.showMeowtifyExtras
     val allDownloaded = total > 0 && downloaded == total
     val progress = if (total > 0) downloaded.toFloat() / total.toFloat() else 0f
 
@@ -407,7 +407,7 @@ private fun LibraryGridCard(
     modifier: Modifier = Modifier
 ) {
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || isOffline
+    val showExtras = env.showMeowtifyExtras
     Column(
         modifier = modifier
             .clickable { onClick() }

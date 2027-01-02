@@ -71,11 +71,12 @@ fun PlaylistDetailScreen(
     onCancelDownload: () -> Unit,
     onToggleTrackDownload: (Track) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit = {},
     onGoToDownloads: () -> Unit
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     val tracks = state.tracksFor(collection)
     val downloadedCount = tracks.count { it.downloaded || it.isLocal }
     val totalCount = tracks.size
@@ -249,7 +250,7 @@ fun PlaylistDetailScreen(
                     }
                 }
 
-                if (state.isOffline) {
+                if (state.isOffline && showExtras) {
                     Spacer(Modifier.height(10.dp))
                     OfflineBanner(
                         downloadedCount = downloadedCount,
@@ -350,7 +351,8 @@ fun PlaylistDetailScreen(
                     isPlaying = state.player.isPlaying,
                     onPlay = { onPlayTrack(track) },
                     onToggleDownload = { onToggleTrackDownload(track) },
-                    onToggleLike = { onToggleLike(track) }
+                    onToggleLike = { onToggleLike(track) },
+                    onAddToQueue = { onAddToQueue(track) }
                 )
             }
         }

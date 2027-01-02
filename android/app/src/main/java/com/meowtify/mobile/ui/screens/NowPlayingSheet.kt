@@ -105,6 +105,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -716,64 +717,112 @@ private fun TrackOptionsModalContent(
 
         Spacer(Modifier.height(14.dp))
 
-        // Live Speed, Pitch & Combinable Multi-FX Studio directly inside Now Playing modal!
+        // Live Speed, Pitch & Combinable Multi-FX Studio directly inside Now Playing modal
         Surface(
-            color = Color.White.copy(alpha = 0.08f),
-            shape = RoundedCornerShape(14.dp),
+            color = Color.White.copy(alpha = 0.07f),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.10f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Speed, null, tint = accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Versions, Speed & FX", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text(
-                        "Reset",
-                        color = accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(accent.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Speed, null, tint = accent, modifier = Modifier.size(17.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Speed & FX", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (eq.linkPitchSpeed) "Vinyl sync · pitch follows speed" else "Independent · pitch & speed separate",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier.clickable { onResetSpeedPitch() }
-                    )
+                    ) {
+                        Text(
+                            "Reset",
+                            color = accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                // Industry-standard presets (tap to apply, combine freely with FX chips below!)
+                Spacer(Modifier.height(14.dp))
+                // Industry-standard presets (2 crisp rows of 4 balanced chips)
+                Text(
+                    "PRESETS",
+                    color = Color.White.copy(alpha = 0.48f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
                 EqConfig.DSP_PRESETS.chunked(4).forEach { rowPresets ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                    ) {
                         rowPresets.forEach { preset ->
                             val sel = kotlin.math.abs(eq.speed - preset.speed) < 0.025f &&
                                 eq.linkPitchSpeed == preset.linkPitchSpeed &&
                                 (if (preset.id == "normal") eq.effectMask == 0 else (eq.effectMask and preset.addMask) == preset.addMask)
                             Surface(
-                                color = if (sel) accent else Color.White.copy(alpha = 0.1f),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).clickable { onApplyDspPreset(preset, combineMode && preset.id != "normal") }
+                                color = if (sel) accent else Color.White.copy(alpha = 0.09f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = if (sel) null else BorderStroke(0.6.dp, Color.White.copy(alpha = 0.10f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onApplyDspPreset(preset, combineMode && preset.id != "normal") }
                             ) {
-                                Text(preset.label, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 7.dp, horizontal = 3.dp), maxLines = 1)
+                                Text(
+                                    preset.label,
+                                    color = if (sel) Color.Black else Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                // Link Pitch & Speed (turntable varispeed = 0 stutter!) + Combine presets toggle
+                Spacer(Modifier.height(12.dp))
+                // Segmented mode toggle: Vinyl Sync vs Independent + Stack FX toggle
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Surface(
-                        color = if (eq.linkPitchSpeed) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (eq.linkPitchSpeed) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(0.8.dp, if (eq.linkPitchSpeed) accent else Color.White.copy(alpha = 0.12f)),
                         modifier = Modifier.weight(1f).clickable { onSetLinkPitchSpeed(!eq.linkPitchSpeed) }
                     ) {
                         Text(
-                            if (eq.linkPitchSpeed) "Vinyl Link: ON" else "Vinyl Link: OFF",
-                            color = if (eq.linkPitchSpeed) Color.White else Color.White.copy(alpha = 0.72f),
-                            fontSize = 10.5.sp,
+                            if (eq.linkPitchSpeed) "Vinyl Link: ON" else "Independent",
+                            color = Color.White,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
                             maxLines = 1
                         )
                     }
                     Surface(
-                        color = if (combineMode) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (combineMode) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(0.8.dp, if (combineMode) accent else Color.White.copy(alpha = 0.12f)),
                         modifier = Modifier.weight(1f).clickable { combineMode = !combineMode }
                     ) {
@@ -929,7 +978,7 @@ private fun SpotifyNormalPlayer(
 ) {
     val lyricsCardColor = Color(0xFF0B355B)
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
 
     Column(
         modifier = Modifier

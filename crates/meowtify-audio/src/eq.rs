@@ -622,8 +622,8 @@ impl SoftLimiter {
     }
 }
 
-/// Stereo-linked WSOLA (Waveform Similarity Overlap-Add) real-time pitch shifter
-/// with 4-point cubic Hermite interpolation and cross-correlation grain phase alignment.
+/// Stereo-linked 2-grain WSOLA (Waveform Similarity Overlap-Add) real-time pitch shifter
+/// with 4-point cubic Hermite interpolation and normalized cross-correlation phase alignment.
 /// At 0 semitones this is bypassed completely with zero latency and zero CPU.
 struct PitchShifter {
     buf: Vec<Vec<f32>>,
@@ -644,10 +644,11 @@ struct PitchShifter {
 
 impl PitchShifter {
     fn new(fs: f32, channels: usize, semitones: f32) -> Self {
-        // Larger 76ms window + smaller 1/6 search keeps vocals smooth & cuts realtime CPU dramatically
-        let window = ((fs * 0.076).round() as usize).clamp(1536, 4096);
-        let search = (window / 6).clamp(128, 640);
-        let corr_len = ((fs * 0.005).round() as usize).clamp(96, 288);
+        // 46ms window keeps transients crisp with zero double-hit echo while giving plenty of
+        // headroom for full bass/vocal period alignment.
+        let window = ((fs * 0.046).round() as usize).clamp(1024, 2816);
+        let search = (window / 4).clamp(128, 560);
+        let corr_len = ((fs * 0.010).round() as usize).clamp(192, 512);
         let buf_len = (window * 2 + corr_len + 64).next_power_of_two();
         let active = semitones.abs() >= 0.01;
         Self {
@@ -658,12 +659,12 @@ impl PitchShifter {
             search,
             corr_len,
             phase: 0.,
-            offsets: [0., 0.],
+            offsets: [0.; 2],
             current_semitones: semitones,
             target_semitones: semitones,
             mix: if active { 1. } else { 0. },
-            ramp: 1. - (-1. / (0.032 * fs)).exp(),
-            smooth: 1. - (-1. / (0.036 * fs)).exp(),
+            ramp: 1. - (-1. / (0.028 * fs)).exp(),
+            smooth: 1. - (-1. / (0.032 * fs)).exp(),
         }
     }
 
@@ -678,7 +679,7 @@ impl PitchShifter {
         self.mono.fill(0.);
         self.write = 0;
         self.phase = 0.;
-        self.offsets = [0., 0.];
+        self.offsets = [0.; 2];
     }
 
     /// 4-point Catmull-Rom / cubic Hermite interpolation preserves high frequencies cleanly.
@@ -698,56 +699,56 @@ impl PitchShifter {
     }
 
     /// Finds the delay offset in `[-search, +search]` that best phase-aligns a freshly
-    /// launching grain (whose Hann weight is 0) with the currently dominant grain `ref_delay`.
+    /// launching grain (whose Hann weight is 0) with the currently dominant grain `ref_delay`
+    /// using normalized cross-correlation (coarse stride 4, fine stride 1).
     fn align_grain_offset(&self, mask: usize, write: usize, nom_delay: f64, ref_delay: f64) -> f64 {
         let ref_base = ref_delay.round() as isize;
         let nom_base = nom_delay.round() as isize;
         let search = self.search as isize;
         let corr = self.corr_len;
-        let step = 8usize;
 
-        let score = |delta: isize| -> f32 {
+        let score = |delta: isize, step: usize| -> f32 {
             let cand = (nom_base + delta).max(4) as usize;
             let rbase = ref_base.max(4) as usize;
             let mut dot = 0.0f32;
-            let mut energy = 1e-6f32;
+            let mut e_ref = 1e-6f32;
+            let mut e_cand = 1e-6f32;
             let mut k = 0usize;
             while k < corr {
                 let a = self.mono[write.wrapping_sub(rbase + k) & mask];
                 let b = self.mono[write.wrapping_sub(cand + k) & mask];
                 dot += a * b;
-                energy += b * b;
+                e_ref += a * a;
+                e_cand += b * b;
                 k += step;
             }
-            // Normalized correlation with gentle bias toward small offsets so grains stay centered.
-            let penalty = 1.0 - 0.08 * (delta.abs() as f32 / (search.max(1) as f32));
-            (dot / energy.sqrt()) * penalty
+            let norm = (e_ref * e_cand).sqrt();
+            let penalty = 1.0 - 0.10 * (delta.abs() as f32 / (search.max(1) as f32));
+            (dot / norm) * penalty
         };
 
-        // Coarse search across [-search, +search] with stride 8 (~4x faster on mobile realtime thread).
         let mut best_delta = 0isize;
         let mut best_score = f32::NEG_INFINITY;
         let mut d = -search;
         while d <= search {
-            let s = score(d);
+            let s = score(d, 4);
             if s > best_score {
                 best_score = s;
                 best_delta = d;
             }
-            d += 8;
+            d += 4;
         }
 
-        // Fine 2-sample refinement around the coarse winner.
-        let fine_lo = (best_delta - 6).max(-search);
-        let fine_hi = (best_delta + 6).min(search);
+        let fine_lo = (best_delta - 4).max(-search);
+        let fine_hi = (best_delta + 4).min(search);
         let mut fd = fine_lo;
         while fd <= fine_hi {
-            let s = score(fd);
+            let s = score(fd, 1);
             if s > best_score {
                 best_score = s;
                 best_delta = fd;
             }
-            fd += 2;
+            fd += 1;
         }
         best_delta as f64
     }
@@ -797,8 +798,6 @@ impl PitchShifter {
         let next_p0 = (prev_p0 + delta_p).rem_euclid(1.0);
         let next_p1 = (next_p0 + 0.5).rem_euclid(1.0);
 
-        // When a grain wraps past phase 0 (or 1), its Hann weight is 0 — re-align its delay
-        // offset to lock waveform phase with the active grain at zero click cost.
         let wrapped = |prev: f64, next: f64, dp: f64| -> bool {
             if dp > 0.0 {
                 next < prev
@@ -835,6 +834,24 @@ impl PitchShifter {
             *sample = dry + (wet - dry) * self.mix;
         }
         self.write = (write + 1) & mask;
+    }
+}
+
+fn effective_pitch_semitones(cfg_pitch: f32, extras: &DspExtras) -> f32 {
+    let speed = if extras.speed.is_finite() && extras.speed > 0.01 {
+        extras.speed.clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    if extras.link_pitch_speed && (speed - 1.0).abs() >= 0.001 {
+        0.0
+    } else if extras.link_pitch_speed {
+        cfg_pitch.clamp(-PITCH_MAX_SEMITONES, PITCH_MAX_SEMITONES)
+    } else {
+        // Varispeed resampling shifts pitch by +12 * log2(speed); compensate it so
+        // pitch and speed remain truly independent when Vinyl Link is off.
+        let compensation = -12.0 * speed.log2();
+        (cfg_pitch + compensation).clamp(-PITCH_MAX_SEMITONES, PITCH_MAX_SEMITONES)
     }
 }
 
@@ -934,7 +951,7 @@ impl EqRuntime {
             DspExtras::mask_for_legacy(wanted_effect)
         };
         let effect_mix = if combined_mask != 0 { 1. } else { 0. };
-        let effective_pitch = if extras.link_pitch_speed { 0.0 } else { cfg.pitch_semitones };
+        let effective_pitch = effective_pitch_semitones(cfg.pitch_semitones, &extras);
         let mut rt = Self {
             shared,
             version,
@@ -1005,8 +1022,8 @@ impl EqRuntime {
                 self.update_fx_coeffs();
                 self.reverb_mix = ext.reverb_mix;
                 self.rotation_8d_secs = ext.rotation_8d_secs;
-                // Bypass WSOLA completely when varispeed links pitch & speed (zero choppiness!)
-                let pitch_semi = if ext.link_pitch_speed { 0.0 } else { cfg.pitch_semitones };
+                // When linked, bypass WSOLA completely; when unlinked, compensate varispeed pitch shift.
+                let pitch_semi = effective_pitch_semitones(cfg.pitch_semitones, &ext);
                 self.pitch.set_semitones(pitch_semi);
                 self.version = ver;
             }

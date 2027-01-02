@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
@@ -136,8 +137,14 @@ fun ProfileAvatar(
         mutableStateOf<Bitmap?>(avatarUrl?.let { CoverImageCache.getMemoryCached(it) })
     }
     LaunchedEffect(avatarUrl) {
-        if (!avatarUrl.isNullOrBlank() && bitmap == null) {
-            bitmap = CoverImageCache.load(avatarUrl)
+        val url = avatarUrl
+        if (!url.isNullOrBlank() && bitmap == null) {
+            var loaded = CoverImageCache.load(url)
+            if (loaded == null) {
+                kotlinx.coroutines.delay(900L)
+                loaded = CoverImageCache.load(url)
+            }
+            if (loaded != null) bitmap = loaded
         }
     }
     val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
@@ -389,8 +396,14 @@ fun ArtworkBox(
         mutableStateOf<Bitmap?>(artUrl?.let { CoverImageCache.getMemoryCached(it) })
     }
     LaunchedEffect(artUrl) {
-        if (!artUrl.isNullOrBlank() && bitmap == null) {
-            bitmap = CoverImageCache.load(artUrl)
+        val url = artUrl
+        if (!url.isNullOrBlank() && bitmap == null) {
+            var loaded = CoverImageCache.load(url)
+            if (loaded == null) {
+                kotlinx.coroutines.delay(900L)
+                loaded = CoverImageCache.load(url)
+            }
+            if (loaded != null) bitmap = loaded
         }
     }
 
@@ -645,11 +658,12 @@ fun TrackRow(
     showArt: Boolean = true,
     onPlay: () -> Unit,
     onToggleDownload: () -> Unit,
-    onToggleLike: () -> Unit
+    onToggleLike: () -> Unit,
+    onAddToQueue: (() -> Unit)? = null
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || isOffline
+    val showExtras = env.showMeowtifyExtras
     val isAvailable = !isOffline || track.downloaded || track.isLocal
     val isGrayed = !isAvailable
 
@@ -663,14 +677,29 @@ fun TrackRow(
         else -> MeowtifyColors.TextSecondary
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onPlay() }
-            .padding(horizontal = 16.dp, vertical = 9.dp)
-            .alpha(if (isGrayed) 0.58f else 1f),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    var dragOffsetX by remember(track.uri) { mutableFloatStateOf(0f) }
+    var triggeredQueue by remember(track.uri) { mutableStateOf(false) }
+    val animatedOffsetX by animateFloatAsState(
+        targetValue = dragOffsetX,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "trackSwipeBounce"
+    )
+    val swipeThreshold = 135f
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (onAddToQueue != null && abs(animatedOffsetX) > 2f) env.panelColor(MeowtifyColors.Background) else Color.Transparent)
+                .clickable { onPlay() }
+                .padding(horizontal = 16.dp, vertical = 9.dp)
+                .alpha(if (isGrayed) 0.58f else 1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         if (showArt) {
             ArtworkBox(
                 colorStart = track.artColorStart,
@@ -776,6 +805,65 @@ fun TrackRow(
                 },
                 modifier = Modifier.size(19.dp)
             )
+        }
+        }
+    }
+
+    if (onAddToQueue == null || isGrayed) {
+        rowContent()
+    } else {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (animatedOffsetX > 4f) {
+                val progress = (animatedOffsetX / swipeThreshold).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(accent.copy(alpha = 0.20f + 0.55f * progress))
+                        .padding(start = 20.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = "Add to queue",
+                        tint = if (progress >= 0.95f) Color.Black else accent,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .scale(0.8f + 0.35f * progress)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
+                    .pointerInput(track.uri) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (triggeredQueue) {
+                                    onAddToQueue()
+                                }
+                                dragOffsetX = 0f
+                                triggeredQueue = false
+                            },
+                            onDragCancel = {
+                                dragOffsetX = 0f
+                                triggeredQueue = false
+                            },
+                            onHorizontalDrag = { _, dragAmount ->
+                                val next = (dragOffsetX + dragAmount * 0.72f).coerceIn(0f, swipeThreshold * 1.35f)
+                                dragOffsetX = next
+                                if (!triggeredQueue && next >= swipeThreshold) {
+                                    triggeredQueue = true
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                } else if (triggeredQueue && next < swipeThreshold * 0.75f) {
+                                    triggeredQueue = false
+                                }
+                            }
+                        )
+                    }
+            ) {
+                rowContent()
+            }
         }
     }
 }
@@ -964,7 +1052,7 @@ fun BottomNavBar(
     val accent = LocalAccentColor.current
     val tokens = LocalUiTokens.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || isOffline
+    val showExtras = env.showMeowtifyExtras
     val isApple = tokens.isFloatingNav
 
     if (tokens.isTidalNav) {

@@ -82,6 +82,20 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         repository = OfflineRepository(applicationContext)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
+        MeowtifyMediaService.callbacks = object : MeowtifyMediaService.Callbacks {
+            override fun onTogglePlayPause() = repository.togglePlayPause()
+            override fun onNext() = repository.skipNext()
+            override fun onPrev() = repository.skipPrev()
+            override fun onToggleLike() {
+                repository.state.value.currentTrack()?.uri?.let { repository.toggleLike(it) }
+            }
+            override fun onSeekTo(positionMs: Long) = repository.seekTo(positionMs)
+        }
 
         setContent {
             val state by repository.state.collectAsState()
@@ -99,6 +113,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        MeowtifyMediaService.callbacks = null
+        MeowtifyMediaService.stop(applicationContext)
         super.onDestroy()
         if (::repository.isInitialized) {
             repository.release()
@@ -151,6 +167,43 @@ private fun MeowtifyMobileApp(repository: OfflineRepository) {
         triggerUpdateCheck(false)
     }
 
+    val notifContext = androidx.compose.ui.platform.LocalContext.current
+    val liveTrack = state.currentTrack()
+    val notifBucket = state.player.positionMs / 5000L
+    LaunchedEffect(
+        liveTrack?.uri,
+        liveTrack?.title,
+        liveTrack?.artistNames,
+        liveTrack?.artUrl,
+        liveTrack?.liked,
+        state.player.isPlaying,
+        state.player.eq.speed,
+        notifBucket
+    ) {
+        if (liveTrack == null) {
+            MeowtifyMediaService.stop(notifContext)
+        } else {
+            val dominant = liveTrack.artUrl?.let { url ->
+                com.meowtify.mobile.data.CoverImageCache.getMemoryCached(url)?.let {
+                    com.meowtify.mobile.data.CoverImageCache.extractDominantColor(it)
+                }
+            } ?: liveTrack.artColorStart.toInt()
+            MeowtifyMediaService.update(
+                context = notifContext,
+                title = liveTrack.title,
+                artist = liveTrack.artistNames,
+                album = state.player.contextLabel,
+                artUrl = liveTrack.artUrl,
+                isPlaying = state.player.isPlaying,
+                isLiked = liveTrack.liked,
+                positionMs = state.player.positionMs,
+                durationMs = liveTrack.durationMs,
+                speed = state.player.eq.speed,
+                accentColor = dominant
+            )
+        }
+    }
+
     // Async decode custom wallpaper image with safe downsampling so Main thread & RAM stay happy
     var wallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(state.customWallpaperPath) {
@@ -191,6 +244,9 @@ private fun MeowtifyMobileApp(repository: OfflineRepository) {
     }
 
     val openCollection = openCollectionUri?.let { uri -> state.collections.find { it.uri == uri } }
+    LaunchedEffect(openCollectionUri) {
+        repository.setActiveCollection(openCollectionUri)
+    }
     val currentTrack = state.currentTrack()
 
     val openPlaylist: (String) -> Unit = { uri ->
@@ -327,6 +383,7 @@ private fun MeowtifyMobileApp(repository: OfflineRepository) {
                     onCancelDownload = { repository.cancelActiveDownload() },
                     onToggleTrackDownload = { track -> repository.toggleTrackDownload(track.uri) },
                     onToggleLike = { track -> repository.toggleLike(track.uri) },
+                    onAddToQueue = { track -> repository.addToQueue(track.uri) },
                     onGoToDownloads = {
                         openCollectionUri = null
                         selectedTab = AppTab.DOWNLOADS

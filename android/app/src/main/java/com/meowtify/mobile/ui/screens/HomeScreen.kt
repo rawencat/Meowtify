@@ -79,7 +79,7 @@ fun HomeScreen(
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     var homePill by remember { mutableStateOf("All") }
 
     val filteredCollections = remember(state.collections, state.recentCollectionUris, homePill) {
@@ -219,7 +219,7 @@ fun HomeScreen(
             }
         }
 
-        if (state.isOffline) {
+        if (state.isOffline && showExtras) {
             item {
                 OfflineBanner(
                     downloadedCount = state.downloadedTracksCount,

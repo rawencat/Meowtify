@@ -108,7 +108,7 @@ fun SearchScreen(
     val expandedSections = remember { mutableStateMapOf<String, Boolean>() }
     val env = LocalUiEnv.current
     val accent = LocalAccentColor.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
 
     val allTracks = remember(state.tracks) { state.tracks.values.toList() }
 

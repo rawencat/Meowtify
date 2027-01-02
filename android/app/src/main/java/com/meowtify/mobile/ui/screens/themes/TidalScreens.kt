@@ -462,7 +462,7 @@ fun TidalPlaylistDetailScreen(
     val tokens = LocalUiTokens.current
     val env = LocalUiEnv.current
     val context = LocalContext.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     val tracks = state.tracksFor(collection)
     val dlCount = tracks.count { it.downloaded || it.isLocal }
     val allDone = tracks.isNotEmpty() && dlCount == tracks.size
@@ -697,7 +697,7 @@ fun TidalLibraryScreen(
     onOpenProfileDrawer: () -> Unit
 ) {
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     var filterMode by remember { mutableStateOf("All") }
     var sortAlpha by remember { mutableStateOf(false) }
 

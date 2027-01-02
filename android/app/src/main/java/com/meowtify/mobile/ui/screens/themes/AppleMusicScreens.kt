@@ -106,7 +106,7 @@ fun AppleMusicHomeScreen(
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     val recentFour = remember(state.collections, state.recentCollectionUris) { state.recentFourCollections }
 
     LazyColumn(
@@ -439,7 +439,7 @@ fun AppleMusicLibraryScreen(
 ) {
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     var selectedCategory by remember { mutableStateOf<String?>(null) }
 
     val displayedCollections = remember(state.collections, selectedCategory, state.tracks) {
@@ -592,7 +592,7 @@ fun AppleMusicCollectionDetailScreen(
     val accent = LocalAccentColor.current
     val env = LocalUiEnv.current
     val context = LocalContext.current
-    val showExtras = env.showMeowtifyExtras || state.isOffline
+    val showExtras = env.showMeowtifyExtras
     val tracks = state.tracksFor(collection)
     val dlCount = tracks.count { it.downloaded || it.isLocal }
     val allDone = tracks.isNotEmpty() && dlCount == tracks.size
